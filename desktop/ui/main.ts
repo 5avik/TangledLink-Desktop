@@ -10,7 +10,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 type Server = { name: string; transport: string };
 type Usage = { used: number | null; limit: number | null; expires_at: number | null };
-type Snapshot = { servers_deferred?: boolean; can_quit: boolean; checking_session: boolean; servers: Server[]; active: number | null; selected: number; warning: string | null; account: string | null; account_notice: string | null; subscribed: boolean | null; usage: Usage | null };
+type Snapshot = { traffic?: { received: number; sent: number } | null; servers_deferred?: boolean; can_quit: boolean; checking_session: boolean; servers: Server[]; active: number | null; selected: number; warning: string | null; account: string | null; account_notice: string | null; subscribed: boolean | null; usage: Usage | null };
 
 const serverTools = document.querySelector<HTMLDivElement>("#server-tools")!;
 const search = document.querySelector<HTMLInputElement>("#server-search")!;
@@ -30,13 +30,10 @@ const serverPanel = document.querySelector<HTMLElement>("#server-panel")!;
 const serverTrigger = document.querySelector<HTMLButtonElement>("#server-trigger")!;
 const selectedServer = document.querySelector("#selected-server")!;
 const selectedProtocol = document.querySelector("#selected-protocol")!;
-const infoServer = document.querySelector("#info-server")!;
-const infoProtocol = document.querySelector("#info-protocol")!;
-const infoLatency = document.querySelector("#info-latency")!;
-const infoCore = document.querySelector("#info-core")!;
+const trafficReceived = document.querySelector("#traffic-received")!;
+const trafficSent = document.querySelector("#traffic-sent")!;
 const accountName = document.querySelector("#account-name")!;
 const accountDialog = document.querySelector<HTMLDialogElement>("#account")!;
-const settingsDialog = document.querySelector<HTMLDialogElement>("#preferences-dialog")!;
 const accountMessage = document.querySelector("#account-message")!;
 
 const startup = document.querySelector<HTMLParagraphElement>("#startup")!;
@@ -52,7 +49,7 @@ const code = document.querySelector<HTMLInputElement>("#account-code")!;
 const challenge = document.querySelector<HTMLDivElement>("#challenge")!;
 const accountNotice = document.querySelector<HTMLParagraphElement>("#account-notice")!;
 const loginButton = document.querySelector<HTMLButtonElement>("#login-submit")!;
-const refreshButtons = document.querySelectorAll<HTMLButtonElement>("#account-refresh, #subscription-refresh");
+const refreshButtons = document.querySelectorAll<HTMLButtonElement>("#account-refresh, #subscription-refresh, [data-refresh-subscription]");
 const logoutButton = document.querySelector<HTMLButtonElement>("#account-logout")!;
 
 const authTitle = document.querySelector<HTMLHeadingElement>("#sign-in-title")!;
@@ -151,7 +148,7 @@ function renderAuth() {
   code.required = awaitingAuthCode;
   for (const input of [accountId, password, accountEmail]) input.readOnly = awaitingAuthCode || busy;
   openRegister.hidden = openRecovery.hidden = authMode !== "login";
-  backLogin.hidden = authMode === "login" && !awaitingAuthCode;
+  backLogin.hidden = authMode === "login";
   for (const button of [openRegister, openRecovery, backLogin, loginButton]) button.disabled = busy;
   loginButton.textContent = awaitingAuthCode ? t("Подтвердить код") : registering ? t("Создать аккаунт") : t("Войти");
 
@@ -187,27 +184,23 @@ function renderControls() {
   const state = connectionAction ? "connecting" : active ? "connected" : connectionError ? "error" : "disconnected";
   connection.dataset.state = state;
   const countries = new Intl.DisplayNames(locale(), { type: "region", fallback: "none" });
-  const activeServer = current.active === null ? undefined : current.servers[current.active];
   const selected = current.servers[pendingServer ?? current.active ?? current.selected];
-  const activeLabel = activeServer ? serverLabel(activeServer, countries) : undefined;
   const selectedLabel = selected ? serverLabel(selected, countries) : undefined;
   const statusText = t(connectionAction === "disconnect" ? "Отключение…" : state === "connecting" ? "Подключение…"
-    : state === "connected" ? "Защита активна" : state === "error" ? "Ошибка подключения" : "Не подключено");
+    : state === "connected" ? "Подключено" : state === "error" ? "Ошибка подключения" : "Отключено");
   if (status.textContent !== statusText) status.textContent = statusText;
   activeName.textContent = state === "error" ? t(connectionError ?? "")
     : state === "connecting" ? t(connectionAction === "switch" ? "Переключаем сервер…" : "")
-    : state === "connected" ? activeLabel?.name ?? "" : t("Нажми для подключения");
-  toggle.setAttribute("aria-label", t(active ? "Отключить" : "Подключить"));
+    : "";
+  activeName.hidden = !activeName.textContent;
+  toggle.textContent = t(active ? "Отключить" : "Подключить");
   toggle.disabled = busy || (!active && current.servers.length === 0);
   switchServer.hidden = !active || pendingServer === null || pendingServer === current.active;
   switchServer.disabled = busy;
   selectedServer.textContent = selectedLabel?.name ?? t("Выбери сервер");
   selectedProtocol.textContent = selectedLabel?.transport ?? "";
-  infoServer.textContent = activeLabel?.name ?? "—";
-  infoProtocol.textContent = activeLabel?.transport || "—";
-  const measured = current.active === null ? null : latency[current.active];
-  infoLatency.textContent = measured == null ? "—" : measured + t(" мс");
-  infoCore.textContent = active ? t("Работает") : "—";
+  trafficReceived.textContent = current.traffic ? formatBytes(current.traffic.received) : "—";
+  trafficSent.textContent = current.traffic ? formatBytes(current.traffic.sent) : "—";
   const signed = current.account !== null;
   accountName.textContent = current.account ?? "";
   setBillingAccount(current.account);
@@ -559,7 +552,20 @@ picker.addEventListener("keydown", event => {
   }
 });
 
-document.querySelector("#open-settings")!.addEventListener("click", () => settingsDialog.showModal());
+const workspace = document.querySelector<HTMLElement>(".workspace")!;
+const navigation = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-section]"));
+for (const button of navigation) {
+  button.addEventListener("click", () => {
+    for (const item of navigation) {
+      const selected = item === button;
+      document.getElementById(item.dataset.section!)!.hidden = !selected;
+      if (selected) item.setAttribute("aria-current", "page");
+      else item.removeAttribute("aria-current");
+    }
+    setServerPanel(false);
+    workspace.scrollTop = 0;
+  });
+}
 accountTitle.addEventListener("click", () => accountDialog.showModal());
 for (const button of document.querySelectorAll("[data-close-dialog]")) {
   button.addEventListener("click", () => button.closest("dialog")?.close());
@@ -570,14 +576,11 @@ document.querySelector("#minimize-app")!.addEventListener("click", () => {
   });
 });
 document.addEventListener("visibilitychange", () => {
-  document.documentElement.toggleAttribute("data-inactive", document.hidden || !document.hasFocus());
   if (!document.hidden) {
     renderAuth();
     void refresh();
   }
 });
-window.addEventListener("blur", () => document.documentElement.setAttribute("data-inactive", ""));
-window.addEventListener("focus", () => document.documentElement.removeAttribute("data-inactive"));
 
 quitApp.addEventListener("click", () => { void invoke("quit"); });
 

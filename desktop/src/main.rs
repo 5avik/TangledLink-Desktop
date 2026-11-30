@@ -6,6 +6,7 @@ mod billing;
 mod geofiles;
 mod latency;
 mod settings;
+mod traffic;
 #[cfg(target_os = "linux")]
 mod updater;
 
@@ -43,6 +44,7 @@ struct Client {
     #[cfg(any(windows, target_os = "linux"))]
     tunnel: Option<Tunnel>,
     active: Option<usize>,
+    traffic_baseline: Option<traffic::Traffic>,
 }
 
 #[cfg(target_os = "linux")]
@@ -108,6 +110,7 @@ struct Snapshot {
     selected: usize,
     warning: Option<String>,
     active: Option<usize>,
+    traffic: Option<traffic::Traffic>,
 }
 
 impl Client {
@@ -135,6 +138,7 @@ impl Client {
         {
             self.tunnel = None;
             self.active = None;
+            self.traffic_baseline = None;
         }
         if self.active.is_none()
             && let Some(account) = &mut self.account
@@ -160,6 +164,9 @@ impl Client {
                 })
                 .collect(),
             active: self.active,
+            traffic: self
+                .traffic_baseline
+                .and_then(|baseline| traffic::read().map(|current| current.since(baseline))),
             selected: self.account.as_ref().map_or(0, |account| account.selected),
             account: self.account.as_ref().map(|account| account.id.clone()),
             subscribed: self.account.as_ref().and_then(|account| account.subscribed),
@@ -174,6 +181,7 @@ impl Client {
 
     fn disconnect(&mut self) -> Result<(), String> {
         self.active = None;
+        self.traffic_baseline = None;
         #[cfg(target_os = "linux")]
         {
             self.active_linux_settings = None;
@@ -359,6 +367,16 @@ fn connect_client(client: &mut Client, index: usize) -> Result<Snapshot, String>
                     } else {
                         Some(settings)
                     };
+                }
+                #[cfg(target_os = "linux")]
+                let use_counters = client
+                    .active_linux_settings
+                    .as_ref()
+                    .is_some_and(|settings| !settings.options.proxy_only);
+                #[cfg(windows)]
+                let use_counters = true;
+                if use_counters {
+                    client.traffic_baseline = traffic::read();
                 }
                 if restored {
                     return Err(
@@ -744,10 +762,7 @@ async fn refresh_account(app: AppHandle) -> Result<Snapshot, String> {
 
 fn refresh_subscription(app: &AppHandle, report_errors: bool) -> Result<Snapshot, String> {
     let refresh = app.state::<SubscriptionRefresh>();
-    let _guard = refresh
-        .0
-        .lock()
-        .map_err(|_| "Ошибка обновления аккаунта")?;
+    let _guard = refresh.0.lock().map_err(|_| "Ошибка обновления аккаунта")?;
     let shared = app.state::<Shared>();
     let session = lock(&shared)?
         .account
@@ -1063,7 +1078,7 @@ fn show_window(app: &AppHandle) -> tauri::Result<()> {
     }
     WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("TangledLink")
-        .inner_size(400.0, 600.0)
+        .inner_size(760.0, 560.0)
         .min_inner_size(360.0, 510.0)
         .center()
         .build()?;
