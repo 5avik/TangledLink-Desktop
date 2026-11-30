@@ -5,6 +5,7 @@ use std::{
 };
 
 pub const NAMES: [&str; 2] = ["geoip.dat", "geosite.dat"];
+#[cfg(target_os = "linux")]
 pub const PACKAGED: &str = "/usr/lib/tangledlink-desktop";
 pub const MAX_FILE_SIZE: usize = 128 * 1024 * 1024;
 
@@ -28,8 +29,21 @@ pub struct Assets(PathBuf);
 
 impl Assets {
     pub fn from_bundle(mut input: impl Read, parent: &Path) -> io::Result<Self> {
-        use std::{ffi::CStr, os::unix::ffi::OsStrExt};
         let sizes = sizes(&mut input)?;
+        let directory = Self::create(parent)?;
+        for (name, size) in NAMES.into_iter().zip(sizes) {
+            let mut file = File::create(directory.0.join(name))?;
+            if io::copy(&mut (&mut input).take(size as u64), &mut file)? != size as u64 {
+                return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+            }
+            file.flush()?;
+        }
+        Ok(directory)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn create(parent: &Path) -> io::Result<Self> {
+        use std::{ffi::CStr, os::unix::ffi::OsStrExt};
         let mut template = parent
             .join("tangledlink-geo-XXXXXX")
             .into_os_string()
@@ -39,17 +53,17 @@ impl Assets {
         if path.is_null() {
             return Err(io::Error::last_os_error());
         }
-        let directory = Self(PathBuf::from(std::ffi::OsStr::from_bytes(
+        Ok(Self(PathBuf::from(std::ffi::OsStr::from_bytes(
             unsafe { CStr::from_ptr(path) }.to_bytes(),
-        )));
-        for (name, size) in NAMES.into_iter().zip(sizes) {
-            let mut file = File::create(directory.0.join(name))?;
-            if io::copy(&mut (&mut input).take(size as u64), &mut file)? != size as u64 {
-                return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
-            }
-            file.flush()?;
-        }
-        Ok(directory)
+        ))))
+    }
+
+    #[cfg(windows)]
+    fn create(parent: &Path) -> io::Result<Self> {
+        let directory = tempfile::Builder::new()
+            .prefix("tangledlink-geo-")
+            .tempdir_in(parent)?;
+        Ok(Self(directory.keep()))
     }
 
     pub fn path(&self) -> &Path {

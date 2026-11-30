@@ -1,4 +1,8 @@
+#[cfg(windows)]
+#[path = "linux/geo.rs"]
+pub mod geo;
 mod tun_routes;
+pub mod vpn;
 
 use percent_encoding::percent_decode_str;
 use serde_json::{Value, json};
@@ -147,27 +151,74 @@ pub fn reality_outbound(profile: &str) -> Result<Value, &'static str> {
 }
 
 pub fn windows_tun_config(outbound: Value) -> Value {
+    windows_config(
+        outbound,
+        1500,
+        true,
+        false,
+        &vpn::Options {
+            ipv6: true,
+            ..Default::default()
+        },
+        &[],
+    )
+}
+
+pub fn windows_config(
+    mut outbound: Value,
+    mtu: u16,
+    local_direct: bool,
+    mux: bool,
+    options: &vpn::Options,
+    programs: &[String],
+) -> Value {
+    vpn::tune_outbound(&mut outbound, mux, options);
+    let mut routes = tun_routes::tun_routes(None, local_direct);
+    let mut gateway = vec!["172.30.254.1/30"];
+    if options.ipv6 {
+        gateway.push("fd79:746e:676c::1/64");
+    } else {
+        routes.retain(|route| !route.contains(':'));
+    }
+    let mut dns = ["1.1.1.1", "8.8.8.8"];
+    if options.use_google_dns {
+        dns.swap(0, 1);
+    }
+    let mut inbound = json!({
+        "protocol": "tun", "tag": "tun",
+        "settings": {
+            "name": "TangledLink", "desc": "TangledLink", "mtu": mtu,
+            "gateway": gateway, "dns": dns,
+            "autoSystemRoutingTable": routes, "autoOutboundsInterface": "auto",
+            "autoSystemWfpBlockLeak": if options.ipv6 { vec!["dns", "misconfigtun"] } else { vec!["dns"] }
+        }
+    });
+    if options.proxy_only {
+        inbound["protocol"] = json!("socks");
+        inbound["listen"] = json!("127.0.0.1");
+        inbound["port"] = json!(10808);
+        inbound["settings"] = json!({"auth":"noauth","udp":true});
+    }
+    let mut rules = vec![json!({"inboundTag":["tun"],"port":53,"outboundTag":"dns-out"})];
+    if local_direct {
+        rules.push(json!({"inboundTag":["tun"],"ip":tun_routes::LAN_V4.into_iter().chain(tun_routes::LAN_V6).collect::<Vec<_>>(),"outboundTag":"local-direct"}));
+    }
+    let sniff = !vpn::append_direct_rules(&mut rules, options).is_empty();
+    inbound["sniffing"] =
+        json!({"enabled":sniff,"destOverride":["http","tls","quic"],"routeOnly":true});
+    if options.split_apps {
+        if !programs.is_empty() {
+            rules.push(json!({"inboundTag":["tun"],"process":programs,"outboundTag":"proxy"}));
+        }
+        rules.push(json!({"inboundTag":["tun"],"outboundTag":"local-direct"}));
+    }
+    outbound["tag"] = json!("proxy");
     json!({
-        "log": { "loglevel": "none" },
-        "inbounds": [{
-            "protocol": "tun",
-            "tag": "tun",
-            "settings": {
-                "name": "TangledLink",
-                "desc": "TangledLink",
-                "mtu": 1500,
-                "gateway": ["172.30.254.1/30", "fd79:746e:676c::1/64"],
-                "dns": ["1.1.1.1", "8.8.8.8"],
-                "autoSystemRoutingTable": tun_routes::tun_routes(None, true),
-                "autoOutboundsInterface": "auto",
-                "autoSystemWfpBlockLeak": ["dns", "misconfigtun"]
-            }
-        }],
-        "dns": { "servers": ["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"] },
-        "routing": { "rules": [
-            { "inboundTag": ["tun"], "port": 53, "outboundTag": "dns-out" }
-        ] },
-        "outbounds": [outbound, { "protocol": "dns", "tag": "dns-out" }]
+        "log": {"loglevel":"none"},
+        "inbounds": [inbound],
+        "dns": {"servers": dns.map(|ip| format!("https://{ip}/dns-query"))},
+        "routing": {"rules":rules},
+        "outbounds": [outbound, {"protocol":"dns","tag":"dns-out"}, {"protocol":"freedom","tag":"local-direct"}]
     })
 }
 

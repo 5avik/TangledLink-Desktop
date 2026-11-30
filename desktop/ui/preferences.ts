@@ -92,7 +92,7 @@ const mux = document.querySelector<HTMLInputElement>("#vpn-mux")!;
 async function applyRouting(save: boolean) {
   try {
     if (!save) {
-      localDirect.checked = localStorage.getItem("local-direct") === "true";
+      localDirect.checked = (localStorage.getItem("local-direct") ?? String(navigator.userAgent.includes("Windows"))) === "true";
       mux.checked = localStorage.getItem("vpn-mux") === "true";
     }
     await invoke("set_linux_routing", { local: localDirect.checked, mux: mux.checked });

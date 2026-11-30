@@ -157,7 +157,7 @@
             </select>
             <label class="checkbox-setting"><input id="close-to-tray" type="checkbox"> При закрытии окна оставлять VPN работать в трее</label>
             <p class="caption">Если выключено, закрытие окна завершит приложение и отключит VPN.</p>
-            <div id="linux-vpn-settings" hidden>
+            <div id="vpn-settings" hidden>
               <div class="update-check">
                 <button id="check-update" type="button" class="secondary">Проверить обновления</button>
                 <span id="check-update-status" role="status"></span>
@@ -206,8 +206,9 @@
               </details>
               <details class="account" id="split-apps">
                 <summary>Раздельное туннелирование приложений</summary>
-                <p class="caption">Выбери раздельный TUN в режиме подключения, сохрани параметры и переподключи VPN. Запускай нужные программы из этого списка. Если программа уже открыта, сначала закрой её полностью.</p>
-                <p class="caption">Через VPN идёт TCP и UDP запущенных здесь программ. Остальной трафик и запросы через системный DNS-резолвер идут обычным маршрутом. При отключении VPN программы продолжат работать через обычное подключение.</p>
+                <p class="caption linux-only">Выбери раздельный TUN в режиме подключения, сохрани параметры и переподключи VPN. Запускай нужные программы из этого списка. Если программа уже открыта, сначала закрой её полностью.</p>
+                <p class="caption linux-only">Через VPN идёт TCP и UDP запущенных здесь программ. Остальной трафик и запросы через системный DNS-резолвер идут обычным маршрутом. При отключении VPN программы продолжат работать через обычное подключение.</p>
+                <p class="caption windows-only">Добавь пути к программам, выбери раздельный TUN и переподключи VPN. Только совпавшие программы идут через VPN. DNS использует настройки ядра.</p>
                 <label for="split-program">Путь к исполняемому файлу</label>
                 <div class="split-program-entry">
                   <input id="split-program" type="text" placeholder="/usr/bin/firefox" spellcheck="false">

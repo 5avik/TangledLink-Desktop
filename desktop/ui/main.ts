@@ -10,7 +10,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 type Server = { name: string; transport: string };
 type Usage = { used: number | null; limit: number | null; expires_at: number | null };
-type Snapshot = { traffic?: { received: number; sent: number } | null; servers_deferred?: boolean; can_quit: boolean; checking_session: boolean; servers: Server[]; active: number | null; selected: number; warning: string | null; account: string | null; account_notice: string | null; subscribed: boolean | null; usage: Usage | null };
+type Snapshot = { windows?: boolean; traffic?: { received: number; sent: number } | null; servers_deferred?: boolean; can_quit: boolean; checking_session: boolean; servers: Server[]; active: number | null; selected: number; warning: string | null; account: string | null; account_notice: string | null; subscribed: boolean | null; usage: Usage | null };
 
 const serverTools = document.querySelector<HTMLDivElement>("#server-tools")!;
 const search = document.querySelector<HTMLInputElement>("#server-search")!;
@@ -178,7 +178,8 @@ function renderAuth() {
 function renderControls() {
   renderSubscriptionStats();
   quitApp.hidden = !current.can_quit;
-  document.querySelector<HTMLElement>("#linux-vpn-settings")!.hidden = !current.can_quit;
+  document.querySelector<HTMLElement>("#vpn-settings")!.hidden = !current.can_quit;
+  document.documentElement.toggleAttribute("data-windows", current.windows === true);
   quitApp.disabled = busy;
   const active = current.active !== null;
   const state = connectionAction ? "connecting" : active ? "connected" : connectionError ? "error" : "disconnected";

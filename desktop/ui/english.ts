@@ -103,6 +103,7 @@ export const english: Record<string, string> = {
   "Создать аккаунт": "Create account",
   "Забыл пароль": "Forgot password",
   "Назад ко входу": "Back to sign-in",
+  "Добавь пути к программам, выбери раздельный TUN и переподключи VPN. Только совпавшие программы идут через VPN. DNS использует настройки ядра.": "Add program paths, select split TUN, and reconnect. Only matching programs use the VPN. DNS follows the core settings.",
   "Подключение": "Connection",
   "Трафик подключения": "Connection traffic",
   "Получено": "Received",

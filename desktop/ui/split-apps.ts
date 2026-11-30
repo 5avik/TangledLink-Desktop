@@ -5,13 +5,16 @@ const programInput = document.querySelector<HTMLInputElement>("#split-program")!
 const add = document.querySelector<HTMLButtonElement>("#split-add")!;
 const list = document.querySelector<HTMLUListElement>("#split-programs")!;
 const message = document.querySelector("#split-message")!;
+const windows = navigator.userAgent.includes("Windows");
+const validPath = (path: string) => windows ? /^[a-z]:[\\/].+\.exe$/i.test(path) : path.startsWith("/");
 let programs: string[] = [];
+if (windows) programInput.placeholder = "C:\\Program Files\\Example\\example.exe";
 let pending = false;
 let feedback = "";
 
 try {
   const saved: unknown = JSON.parse(localStorage.getItem("split-programs") ?? "[]");
-  if (Array.isArray(saved)) programs = saved.filter((entry): entry is string => typeof entry === "string" && entry.startsWith("/"));
+  if (Array.isArray(saved)) programs = saved.filter((entry): entry is string => typeof entry === "string" && validPath(entry));
 } catch { /* Start with an empty list. */ }
 
 function render() {
@@ -42,25 +45,28 @@ function render() {
       }
     };
     remove.onclick = () => save(programs.filter(entry => entry !== program));
-    row.append(name, launch, remove);
+    row.append(name);
+    if (!windows) row.append(launch);
+    row.append(remove);
     return row;
   }));
 }
 
-function save(next: string[]) {
+async function save(next: string[]) {
   try {
+    if (windows) await invoke("set_split_programs", { programs: next });
     localStorage.setItem("split-programs", JSON.stringify(next));
     programs = next;
     feedback = "";
-  } catch {
-    feedback = "Не удалось сохранить настройки";
+  } catch (error) {
+    feedback = String(error);
   }
   render();
 }
 
 add.onclick = () => {
   const program = programInput.value.trim();
-  if (!program.startsWith("/")) {
+  if (!validPath(program)) {
     feedback = "Укажи абсолютный путь к исполняемому файлу.";
     render();
     return;
@@ -73,3 +79,5 @@ programInput.addEventListener("keydown", event => {
 });
 document.addEventListener("language-changed", render);
 render();
+
+if (windows) void invoke("set_split_programs", { programs }).catch(error => { feedback = String(error); render(); });

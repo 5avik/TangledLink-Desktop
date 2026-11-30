@@ -6,7 +6,35 @@ use std::{
     process::{Command, Stdio},
     time::{Duration, UNIX_EPOCH},
 };
-use tangledlink_desktop::linux::{CORE, geo};
+#[cfg(windows)]
+use tangledlink_desktop::geo;
+#[cfg(target_os = "linux")]
+use tangledlink_desktop::linux::geo;
+
+fn core_path() -> Result<PathBuf, String> {
+    #[cfg(target_os = "linux")]
+    return Ok(tangledlink_desktop::linux::CORE.into());
+    #[cfg(windows)]
+    return super::windows_core_path().map_err(str::to_owned);
+}
+
+fn packaged_path() -> Result<PathBuf, String> {
+    core_path()?
+        .parent()
+        .map(Path::to_owned)
+        .ok_or_else(|| READ_ERROR.into())
+}
+
+#[cfg(windows)]
+pub fn unpack(path: &Path) -> Result<Option<geo::Assets>, &'static str> {
+    match File::open(path) {
+        Ok(file) => geo::Assets::from_bundle(file, &std::env::temp_dir())
+            .map(Some)
+            .map_err(|_| READ_ERROR),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(READ_ERROR),
+    }
+}
 use tauri::{AppHandle, Manager};
 
 const SOURCES: [&str; 3] = [
@@ -43,8 +71,9 @@ pub fn status(path: &Path) -> Result<Value, String> {
     let mut file = match File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let packaged = packaged_path()?;
             return Ok(json!({"custom": false, "files": geo::NAMES.map(|name| {
-                let info = metadata(&Path::new(geo::PACKAGED).join(name));
+                let info = metadata(&packaged.join(name));
                 json!({"size": info.map(|(size, _)| size), "modified": info.and_then(|(_, time)| time)})
             })}));
         }
@@ -69,7 +98,8 @@ pub fn update(path: &Path, source: usize) -> Result<Value, String> {
     let source = SOURCES
         .get(source)
         .ok_or("Неизвестный источник геофайлов")?;
-    if !Path::new(CORE).is_file() {
+    let core = core_path()?;
+    if !core.is_file() {
         return Err("Установи пакет TangledLink с ядром Xray".into());
     }
     let directory = path.parent().ok_or(WRITE_ERROR)?;
@@ -106,7 +136,7 @@ pub fn update(path: &Path, source: usize) -> Result<Value, String> {
     }
     candidate.rewind().map_err(|_| WRITE_ERROR)?;
     let assets = geo::Assets::from_bundle(&mut candidate, directory).map_err(|_| WRITE_ERROR)?;
-    validate(CORE.as_ref(), assets.path())?;
+    validate(&core, assets.path())?;
     candidate.as_file().sync_all().map_err(|_| WRITE_ERROR)?;
     candidate.persist(path).map_err(|_| WRITE_ERROR)?;
     status(path)
@@ -121,7 +151,13 @@ fn validate(core: &Path, assets: &Path) -> Result<(), String> {
             {"domain": ["geosite:cn"], "outboundTag": "direct"}
         ]}
     });
-    let mut child = Command::new(core)
+    let mut command = Command::new(core);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    let mut child = command
         .args(["run", "-test", "-c", "stdin:", "-format", "json"])
         .env("XRAY_LOCATION_ASSET", assets)
         .stdin(Stdio::piped())

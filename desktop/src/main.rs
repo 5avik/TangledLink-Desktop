@@ -2,12 +2,12 @@
 
 mod account;
 mod billing;
-#[cfg(target_os = "linux")]
+#[cfg(any(windows, target_os = "linux"))]
 mod geofiles;
 mod latency;
 mod settings;
 mod traffic;
-#[cfg(target_os = "linux")]
+#[cfg(any(windows, target_os = "linux"))]
 mod updater;
 
 use std::sync::Mutex;
@@ -26,16 +26,20 @@ use tangledlink_desktop::linux::Tunnel;
 
 #[derive(Default)]
 struct Client {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     mtu: Option<u16>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     installing_update: bool,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     geo_bundle: Option<std::path::PathBuf>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     routing: (bool, bool),
-    #[cfg(target_os = "linux")]
-    core_options: tangledlink_desktop::linux::Options,
+    #[cfg(any(windows, target_os = "linux"))]
+    core_options: tangledlink_desktop::vpn::Options,
+    #[cfg(windows)]
+    windows_programs: Vec<String>,
+    #[cfg(windows)]
+    active_windows_settings: Option<WindowsSettings>,
     #[cfg(target_os = "linux")]
     active_linux_settings: Option<LinuxSettings>,
     account: Option<Account>,
@@ -53,6 +57,16 @@ struct LinuxSettings {
     mtu: u16,
     routing: (bool, bool),
     options: tangledlink_desktop::linux::Options,
+}
+
+#[cfg(windows)]
+#[derive(Clone)]
+struct WindowsSettings {
+    mtu: u16,
+    routing: (bool, bool),
+    options: tangledlink_desktop::vpn::Options,
+    programs: Vec<String>,
+    assets: Option<std::sync::Arc<tangledlink_desktop::geo::Assets>>,
 }
 
 struct Account {
@@ -102,6 +116,7 @@ struct Snapshot {
     servers: Vec<Server>,
     servers_deferred: bool,
     can_quit: bool,
+    windows: bool,
     checking_session: bool,
     account: Option<String>,
     account_notice: Option<String>,
@@ -150,7 +165,8 @@ impl Client {
                 .account
                 .as_ref()
                 .is_some_and(|account| account.pending_profiles.is_some()),
-            can_quit: cfg!(target_os = "linux"),
+            can_quit: cfg!(any(windows, target_os = "linux")),
+            windows: cfg!(windows),
             checking_session: self
                 .account
                 .as_ref()
@@ -182,6 +198,10 @@ impl Client {
     fn disconnect(&mut self) -> Result<(), String> {
         self.active = None;
         self.traffic_baseline = None;
+        #[cfg(windows)]
+        {
+            self.active_windows_settings = None;
+        }
         #[cfg(target_os = "linux")]
         {
             self.active_linux_settings = None;
@@ -279,7 +299,7 @@ async fn connect(app: AppHandle, index: usize) -> Result<Snapshot, String> {
 }
 
 fn connect_client(client: &mut Client, index: usize) -> Result<Snapshot, String> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     if client.installing_update {
         return Err("Идёт установка обновления.".into());
     }
@@ -306,12 +326,53 @@ fn connect_client(client: &mut Client, index: usize) -> Result<Snapshot, String>
         });
         let target = profile.clone();
         #[cfg(windows)]
-        let start = {
+        let (target, previous, start, settings, previous_settings) = {
             let core = windows_core_path()?;
             if !core.is_file() {
                 return Err("Не найден Xray рядом с приложением".into());
             }
-            move |profile: Profile| Tunnel::start(&core, profile.outbound)
+            let settings = WindowsSettings {
+                mtu: client.mtu.unwrap_or(1500),
+                routing: client.routing,
+                options: client.core_options.clone(),
+                programs: client.windows_programs.clone(),
+                assets: if client.core_options.uses_geofiles() {
+                    client
+                        .geo_bundle
+                        .as_deref()
+                        .map(geofiles::unpack)
+                        .transpose()?
+                        .flatten()
+                        .map(std::sync::Arc::new)
+                } else {
+                    None
+                },
+            };
+            let previous_settings = client.active_windows_settings.clone();
+            let previous = previous
+                .zip(previous_settings.clone())
+                .map(|((index, profile), config)| (index, (profile, config)));
+            let start = move |(profile, config): (Profile, WindowsSettings)| {
+                Tunnel::start_configured(
+                    &core,
+                    profile.outbound,
+                    config.mtu,
+                    config.routing,
+                    &config.options,
+                    &config.programs,
+                    config
+                        .assets
+                        .as_deref()
+                        .map(tangledlink_desktop::geo::Assets::path),
+                )
+            };
+            (
+                (target, settings.clone()),
+                previous,
+                start,
+                settings,
+                previous_settings,
+            )
         };
         #[cfg(target_os = "linux")]
         let (target, previous, start, settings, previous_settings) = {
@@ -374,7 +435,17 @@ fn connect_client(client: &mut Client, index: usize) -> Result<Snapshot, String>
                     .as_ref()
                     .is_some_and(|settings| !settings.options.proxy_only);
                 #[cfg(windows)]
-                let use_counters = true;
+                let use_counters = {
+                    client.active_windows_settings = if restored {
+                        previous_settings
+                    } else {
+                        Some(settings)
+                    };
+                    client
+                        .active_windows_settings
+                        .as_ref()
+                        .is_some_and(|settings| !settings.options.proxy_only)
+                };
                 if use_counters {
                     client.traffic_baseline = traffic::read();
                 }
@@ -922,9 +993,9 @@ async fn launch_split_app(app: AppHandle, program: String) -> Result<(), String>
 
 #[tauri::command]
 fn geofiles_status(app: AppHandle) -> Result<serde_json::Value, String> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     return geofiles::status(&geofiles::bundle_path(&app)?);
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = app;
         Ok(serde_json::Value::Null)
@@ -933,14 +1004,14 @@ fn geofiles_status(app: AppHandle) -> Result<serde_json::Value, String> {
 
 #[tauri::command]
 async fn update_geofiles(app: AppHandle, source: usize) -> Result<serde_json::Value, String> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         let path = geofiles::bundle_path(&app)?;
         return tauri::async_runtime::spawn_blocking(move || geofiles::update(&path, source))
             .await
             .map_err(|_| "Не удалось обновить геофайлы")?;
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (app, source);
         Ok(serde_json::Value::Null)
@@ -949,9 +1020,9 @@ async fn update_geofiles(app: AppHandle, source: usize) -> Result<serde_json::Va
 
 #[tauri::command]
 fn reset_geofiles(app: AppHandle) -> Result<serde_json::Value, String> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     return geofiles::reset(&geofiles::bundle_path(&app)?);
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = app;
         Ok(serde_json::Value::Null)
@@ -959,28 +1030,52 @@ fn reset_geofiles(app: AppHandle) -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
-fn set_core_options(state: State<'_, Shared>, options: serde_json::Value) -> Result<(), String> {
-    #[cfg(target_os = "linux")]
+fn set_split_programs(state: State<'_, Shared>, programs: Vec<String>) -> Result<(), String> {
+    #[cfg(windows)]
     {
-        let options: tangledlink_desktop::linux::Options =
+        use std::path::{Component, Path};
+        let valid = programs.len() <= 64 && programs.iter().all(|program| {
+            let path = Path::new(program);
+            program.len() <= 4096 && !program.chars().any(char::is_control) &&
+                matches!(path.components().next(), Some(Component::Prefix(prefix)) if matches!(prefix.kind(), std::path::Prefix::Disk(_))) &&
+                path.is_absolute() && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+        });
+        if !valid {
+            return Err("Укажи абсолютный путь к исполняемому файлу.".into());
+        }
+        lock(&state)?.windows_programs = programs
+            .into_iter()
+            .map(|path| path.replace('\\', "/"))
+            .collect();
+    }
+    #[cfg(not(windows))]
+    let _ = (state, programs);
+    Ok(())
+}
+
+#[tauri::command]
+fn set_core_options(state: State<'_, Shared>, options: serde_json::Value) -> Result<(), String> {
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        let options: tangledlink_desktop::vpn::Options =
             serde_json::from_value(options).map_err(|_| "Некорректные параметры ядра")?;
         if !options.valid() {
             return Err("Проверь домены, IP, группы геофайлов и число потоков".into());
         }
         lock(&state)?.core_options = options;
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     let _ = (state, options);
     Ok(())
 }
 
 #[tauri::command]
 fn set_linux_routing(state: State<'_, Shared>, local: bool, mux: bool) -> Result<(), String> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         lock(&state)?.routing = (local, mux);
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     let _ = (state, local, mux);
     Ok(())
 }
@@ -990,11 +1085,11 @@ fn set_vpn_mtu(state: State<'_, Shared>, mtu: u16) -> Result<(), String> {
     if !(1280..=1500).contains(&mtu) {
         return Err("MTU должен быть от 1280 до 1500".into());
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         lock(&state)?.mtu = Some(mtu);
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     let _ = state;
     Ok(())
 }
@@ -1145,24 +1240,24 @@ fn xray_version() -> Option<String> {
 
 #[tauri::command]
 async fn check_for_update() -> Result<serde_json::Value, String> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     return tauri::async_runtime::spawn_blocking(|| {
         let update = updater::check()?;
         serde_json::to_value(update).map_err(|_| "Не удалось проверить обновления.".to_owned())
     })
     .await
     .map_err(|_| "Не удалось проверить обновления.".to_owned())?;
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     Ok(serde_json::Value::Null)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(windows, target_os = "linux"))]
 #[derive(Default)]
 struct UpdateLock(Mutex<()>);
 
 #[tauri::command]
 async fn install_update(app: AppHandle, version: String) -> Result<(), String> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         use tauri::Emitter;
         return tauri::async_runtime::spawn_blocking(move || {
@@ -1188,13 +1283,16 @@ async fn install_update(app: AppHandle, version: String) -> Result<(), String> {
                 lock(&state)?.installing_update = false;
                 return Err(error);
             }
+            #[cfg(target_os = "linux")]
             app.request_restart();
+            #[cfg(windows)]
+            app.exit(0);
             Ok(())
         })
         .await
         .map_err(|_| "Не удалось установить обновление.")?;
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (app, version);
         Err("Подходящее обновление недоступно.".into())
@@ -1218,7 +1316,7 @@ fn main() {
         return;
     }
     let builder = tauri::Builder::default();
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     let builder = builder.manage(UpdateLock::default());
     let app = builder
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -1243,6 +1341,7 @@ fn main() {
             set_close_to_tray,
             set_vpn_mtu,
             set_linux_routing,
+            set_split_programs,
             set_core_options,
             set_language,
             change_account_password,
@@ -1259,9 +1358,10 @@ fn main() {
             {
                 let shared = app.state::<Shared>();
                 let mut client = lock(&shared)?;
-                #[cfg(target_os = "linux")]
+                client.geo_bundle = Some(geofiles::bundle_path(app.handle())?);
+                #[cfg(windows)]
                 {
-                    client.geo_bundle = Some(geofiles::bundle_path(app.handle())?);
+                    client.routing.0 = true;
                 }
                 restore_session(app.handle(), &mut client);
                 if client.account.is_some() {

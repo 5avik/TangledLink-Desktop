@@ -7,6 +7,8 @@
     "resources": {
       "xray/xray.exe": "xray/xray.exe",
       "xray/wintun.dll": "xray/wintun.dll",
+      "xray/geoip.dat": "xray/geoip.dat",
+      "xray/geosite.dat": "xray/geosite.dat",
       "xray/LICENSE": "xray/LICENSE",
       "xray/LICENSE-Wintun": "xray/LICENSE-Wintun"
     },

@@ -13,7 +13,7 @@ try {
     Expand-Archive -LiteralPath $archive -DestinationPath $files
     $target = Join-Path $PSScriptRoot "xray"
     New-Item -ItemType Directory -Path $target -Force | Out-Null
-    foreach ($file in "xray.exe", "wintun.dll", "LICENSE", "LICENSE-Wintun") {
+    foreach ($file in "xray.exe", "wintun.dll", "geoip.dat", "geosite.dat", "LICENSE", "LICENSE-Wintun") {
         Copy-Item -LiteralPath (Join-Path $files $file) -Destination $target -Force
     }
 } finally {

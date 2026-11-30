@@ -29,72 +29,7 @@ pub fn tun_routes(endpoint: IpAddr, local_direct: bool) -> Vec<String> {
     crate::tun_routes::tun_routes(Some(endpoint), local_direct)
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Options {
-    pub concurrency: u8,
-    pub fragment: bool,
-    pub proxy_only: bool,
-    pub split_apps: bool,
-    pub ipv6: bool,
-    pub domains: Vec<String>,
-    pub ips: Vec<String>,
-    pub use_google_dns: bool,
-}
-
-impl Default for Options {
-    fn default() -> Self {
-        Self {
-            concurrency: 8,
-            fragment: false,
-            proxy_only: false,
-            split_apps: false,
-            ipv6: false,
-            domains: Vec::new(),
-            ips: Vec::new(),
-            use_google_dns: false,
-        }
-    }
-}
-
-impl Options {
-    fn uses_geofiles(&self) -> bool {
-        self.domains
-            .iter()
-            .any(|domain| domain.starts_with("geosite:"))
-            || self.ips.iter().any(|ip| ip.starts_with("geoip:"))
-    }
-
-    pub fn valid(&self) -> bool {
-        !(self.proxy_only && self.split_apps)
-            && (1..=128).contains(&self.concurrency)
-            && self.domains.len() <= 64
-            && self.ips.len() <= 64
-            && self.domains.iter().all(|value| {
-                let name = value.strip_prefix("geosite:").unwrap_or(value);
-                !name.is_empty()
-                    && name.len() <= 253
-                    && name
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || b".-_".contains(&c))
-            })
-            && self.ips.iter().all(|value| {
-                if let Some(code) = value.strip_prefix("geoip:") {
-                    return !code.is_empty()
-                        && code.len() <= 24
-                        && code.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-');
-                }
-                if let Some((ip, prefix)) = value.split_once('/') {
-                    return ip
-                        .parse::<IpAddr>()
-                        .ok()
-                        .zip(prefix.parse::<u8>().ok())
-                        .is_some_and(|(ip, prefix)| prefix <= if ip.is_ipv4() { 32 } else { 128 });
-                }
-                value.parse::<IpAddr>().is_ok()
-            })
-    }
-}
+pub use crate::vpn::Options;
 
 pub fn check_geo_rules(options: &Options, assets: &Path) -> bool {
     if !options.uses_geofiles() {
@@ -143,13 +78,7 @@ pub fn config(
     mux: bool,
     options: &Options,
 ) -> Value {
-    let network = outbound["streamSettings"]["network"].as_str();
-    let vision = outbound["settings"]["vnext"][0]["users"][0]["flow"]
-        .as_str()
-        .is_some_and(|flow| flow.starts_with("xtls-rprx-vision"));
-    if mux && network == Some("raw") && !vision {
-        outbound["mux"] = json!({"enabled": true, "concurrency": options.concurrency});
-    }
+    crate::vpn::tune_outbound(&mut outbound, mux, options);
     let mut rules = vec![json!({"inboundTag": ["tun"], "port": 53, "outboundTag": "dns-out"})];
     if local_direct {
         rules.push(json!({
@@ -158,30 +87,7 @@ pub fn config(
             "outboundTag": "local-direct"
         }));
     }
-    let domains: Vec<_> = options
-        .domains
-        .iter()
-        .map(|name| {
-            if name.starts_with("geosite:") {
-                name.clone()
-            } else {
-                format!("domain:{name}")
-            }
-        })
-        .collect();
-    if !domains.is_empty() {
-        rules.push(json!({"inboundTag":["tun"], "domain": domains, "outboundTag":"local-direct"}));
-    }
-    if !options.ips.is_empty() {
-        rules.push(json!({"inboundTag":["tun"], "ip": options.ips, "outboundTag":"local-direct"}));
-    }
-    let fragment = options.fragment && outbound["streamSettings"]["network"] == "raw";
-    if fragment {
-        outbound["streamSettings"]["finalmask"]["tcp"] = json!([{
-            "type": "fragment",
-            "settings": {"packets":"tlshello","length":"100-200","interval":"10-20"}
-        }]);
-    }
+    let domains = crate::vpn::append_direct_rules(&mut rules, options);
     let outbounds = vec![
         outbound,
         json!({"protocol":"dns","tag":"dns-out"}),

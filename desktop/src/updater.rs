@@ -3,14 +3,21 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     fs::File,
-    io::{self, BufRead, BufReader, Read, Seek, Write},
-    path::Path,
+    io::{Read, Seek, Write},
     process::{Command, Stdio},
     time::Duration,
 };
 
 const REPO: &str = "5avik/TangledLink-Desktop";
+#[cfg(target_os = "linux")]
+use std::{
+    io::{self, BufRead, BufReader},
+    path::Path,
+};
+
+#[cfg(target_os = "linux")]
 const APP: &str = "/usr/bin/tangledlink-desktop";
+#[cfg(target_os = "linux")]
 const INSTALLER: &str = "/usr/lib/tangledlink-desktop/tangledlink-update-helper";
 const MAX_SIZE: u64 = 256 * 1024 * 1024;
 const CHECK_FAILED: &str = "Не удалось проверить обновления.";
@@ -21,12 +28,18 @@ const NO_UPDATE: &str = "Подходящее обновление недост�
 
 #[derive(Clone, Copy)]
 enum Format {
+    #[cfg(windows)]
+    Windows,
+    #[cfg(target_os = "linux")]
     Arch,
+    #[cfg(target_os = "linux")]
     Deb,
+    #[cfg(target_os = "linux")]
     Rpm,
 }
 
 impl Format {
+    #[cfg(target_os = "linux")]
     fn installed() -> Option<Self> {
         if !cfg!(target_arch = "x86_64")
             || std::env::current_exe().ok()?.as_path() != Path::new(APP)
@@ -64,14 +77,40 @@ impl Format {
         })
     }
 
+    #[cfg(windows)]
+    fn installed() -> Option<Self> {
+        let executable = std::env::current_exe().ok()?;
+        let folder = executable.parent()?;
+        let program_files = std::path::PathBuf::from(
+            std::env::var_os("ProgramW6432").or_else(|| std::env::var_os("ProgramFiles"))?,
+        )
+        .canonicalize()
+        .ok()?;
+        let folder = folder.canonicalize().ok()?;
+        (cfg!(target_arch = "x86_64")
+            && executable
+                .file_name()?
+                .eq_ignore_ascii_case("TangledLink.exe")
+            && folder != program_files
+            && folder.starts_with(program_files)
+            && folder.join("uninstall.exe").is_file())
+        .then_some(Self::Windows)
+    }
+
     fn filename(self, v: &Version) -> String {
         match self {
+            #[cfg(windows)]
+            Self::Windows => format!("TangledLink-Desktop-{v}-Windows-x64-Setup.exe"),
+            #[cfg(target_os = "linux")]
             Self::Arch => format!("tangledlink-desktop-{v}-1-x86_64.pkg.tar.zst"),
+            #[cfg(target_os = "linux")]
             Self::Deb => format!("tangledlink-desktop_{v}-1_amd64.deb"),
+            #[cfg(target_os = "linux")]
             Self::Rpm => format!("tangledlink-desktop-{v}-1.x86_64.rpm"),
         }
     }
 
+    #[cfg(target_os = "linux")]
     fn install(self, path: &Path) -> Result<(), &'static str> {
         let (binary, args): (_, &[_]) = match self {
             Self::Arch => ("/usr/bin/pacman", &["-U", "--noconfirm", "--"]),
@@ -196,6 +235,7 @@ fn latest(format: Format) -> Result<Option<Update>, &'static str> {
 }
 
 pub fn check() -> Result<Option<Update>, &'static str> {
+    #[cfg(target_os = "linux")]
     if !Path::new(INSTALLER).is_file() {
         return Ok(None);
     }
@@ -257,6 +297,7 @@ pub fn download(version: &str, progress: impl FnMut(u64, u64)) -> Result<File, &
     Ok(file)
 }
 
+#[cfg(target_os = "linux")]
 pub fn install(
     mut file: File,
     version: &str,
@@ -297,6 +338,7 @@ pub fn install(
     }
 }
 
+#[cfg(target_os = "linux")]
 pub fn install_privileged(version: &str) -> Result<(), &'static str> {
     let format = Format::installed().ok_or(NO_UPDATE)?;
     let update = latest(format)?
@@ -323,7 +365,75 @@ pub fn install_privileged(version: &str) -> Result<(), &'static str> {
     format.install(&path)
 }
 
-#[cfg(test)]
+#[cfg(windows)]
+pub fn install(
+    mut file: File,
+    _version: &str,
+    before_install: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    Format::installed().ok_or(NO_UPDATE)?;
+    let app = std::env::current_exe().map_err(|_| INSTALL_FAILED)?;
+    let folder = app.parent().ok_or(INSTALL_FAILED)?;
+    // Store verified installer in the protected installation directory, not user-writable Temp.
+    let mut installer = tempfile::Builder::new()
+        .prefix("tangledlink-update-")
+        .suffix(".exe")
+        .tempfile_in(folder)
+        .map_err(|_| INSTALL_FAILED)?;
+    std::io::copy(&mut file, &mut installer).map_err(|_| INSTALL_FAILED)?;
+    installer.as_file().sync_all().map_err(|_| INSTALL_FAILED)?;
+    let mut system = [0u16; 260];
+    let length = unsafe {
+        windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW(
+            system.as_mut_ptr(),
+            system.len() as u32,
+        )
+    };
+    if length == 0 || length as usize >= system.len() {
+        return Err(INSTALL_FAILED.into());
+    }
+    use std::os::windows::ffi::OsStringExt;
+    let powershell =
+        std::path::PathBuf::from(std::ffi::OsString::from_wide(&system[..length as usize]))
+            .join("WindowsPowerShell/v1.0/powershell.exe");
+    before_install()?;
+    let (handle, path) = installer.keep().map_err(|_| INSTALL_FAILED)?;
+    drop(handle);
+    // The NSIS install hook requires the old client to have exited before replacing it.
+    let script = r#"
+        $old = Get-Process -Id ([int]$env:TANGLEDLINK_UPDATE_PID) -ErrorAction SilentlyContinue
+        if ($old -and $old.Path -eq $env:TANGLEDLINK_UPDATE_APP) { $old.WaitForExit() }
+        try {
+            $install = Start-Process -FilePath $env:TANGLEDLINK_UPDATE_SETUP -ArgumentList '/S' -Wait -PassThru -ErrorAction Stop
+            if ($install.ExitCode -ne 0) { throw "Installer failed" }
+        } catch {
+            Add-Type -AssemblyName System.Windows.Forms
+            [void][Windows.Forms.MessageBox]::Show('TangledLink Desktop could not install the update.', 'TangledLink Desktop')
+        } finally {
+            Remove-Item -LiteralPath $env:TANGLEDLINK_UPDATE_SETUP -Force -ErrorAction SilentlyContinue
+            Start-Process -FilePath $env:TANGLEDLINK_UPDATE_APP
+        }
+    "#;
+    if Command::new(powershell)
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .env("TANGLEDLINK_UPDATE_PID", std::process::id().to_string())
+        .env("TANGLEDLINK_UPDATE_APP", &app)
+        .env("TANGLEDLINK_UPDATE_SETUP", &path)
+        .creation_flags(0x08000000)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .is_err()
+    {
+        let _ = std::fs::remove_file(path);
+        return Err(INSTALL_FAILED.into());
+    }
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 

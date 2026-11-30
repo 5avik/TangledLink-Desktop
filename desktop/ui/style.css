@@ -248,3 +248,6 @@ form label, #preferences label { display: block; font-size: 13px; margin: 10px 0
   border-radius: 2px; background: var(--field); color: inherit;
 }
 .billing-form button, #billing-dialog .save-action { margin-top: 10px; }
+
+:root:not([data-windows]) .windows-only,
+:root[data-windows] .linux-only { display: none; }

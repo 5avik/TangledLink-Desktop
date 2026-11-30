@@ -1,4 +1,4 @@
-use crate::windows_tun_config;
+use crate::{vpn::Options, windows_config};
 use serde_json::Value;
 use std::{
     io::Write,
@@ -24,8 +24,34 @@ pub struct Tunnel {
 }
 
 impl Tunnel {
-    pub fn start(executable: &Path, mut outbound: Value) -> Result<Self, &'static str> {
+    pub fn start(executable: &Path, outbound: Value) -> Result<Self, &'static str> {
+        Self::start_configured(
+            executable,
+            outbound,
+            1500,
+            (true, false),
+            &Options {
+                ipv6: true,
+                ..Default::default()
+            },
+            &[],
+            None,
+        )
+    }
+
+    pub fn start_configured(
+        executable: &Path,
+        mut outbound: Value,
+        mtu: u16,
+        (local, mux): (bool, bool),
+        options: &Options,
+        programs: &[String],
+        assets: Option<&Path>,
+    ) -> Result<Self, &'static str> {
         resolve_endpoint(&mut outbound)?;
+        if options.proxy_only && std::net::TcpListener::bind(("127.0.0.1", 10808)).is_err() {
+            return Err("Локальный порт SOCKS5 10808 уже занят.");
+        }
         let mut console_process = 0;
         // An isolated console lets us signal the Xray group without killing the app.
         unsafe {
@@ -42,7 +68,11 @@ impl Tunnel {
         let executable = executable
             .canonicalize()
             .map_err(|_| "Xray executable is missing")?;
-        let mut child = Command::new(&executable)
+        let mut command = Command::new(&executable);
+        if let Some(assets) = assets {
+            command.env("XRAY_LOCATION_ASSET", assets);
+        }
+        let mut child = command
             .current_dir(executable.parent().ok_or("Invalid Xray path")?)
             .args(["run", "-c", "stdin:", "-format", "json"])
             .creation_flags(CREATE_NEW_PROCESS_GROUP)
@@ -51,7 +81,7 @@ impl Tunnel {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|_| "Cannot launch Xray")?;
-        let payload = windows_tun_config(outbound).to_string();
+        let payload = windows_config(outbound, mtu, local, mux, options, programs).to_string();
         let written = child
             .stdin
             .take()
@@ -66,7 +96,16 @@ impl Tunnel {
             if !tunnel.running()? {
                 return Err("Xray exited during startup. Check administrator rights and Wintun.");
             }
-            if tunnel_adapter_ready() {
+            let ready = if options.proxy_only {
+                std::net::TcpStream::connect_timeout(
+                    &([127, 0, 0, 1], 10808).into(),
+                    Duration::from_millis(75),
+                )
+                .is_ok()
+            } else {
+                tunnel_adapter_ready()
+            };
+            if ready {
                 adapter_ready = true;
                 break;
             }
