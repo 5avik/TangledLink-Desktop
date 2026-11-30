@@ -185,3 +185,126 @@ pub fn reset(path: &Path) -> Result<Value, String> {
     }
     status(path)
 }
+
+pub fn groups(path: &Path, kind: &str) -> Result<Vec<String>, String> {
+    let index = match kind {
+        "geoip" => 0,
+        "geosite" => 1,
+        _ => return Err(READ_ERROR.into()),
+    };
+    let mut bytes = Vec::new();
+    match File::open(path) {
+        Ok(mut file) => {
+            let sizes = geo::sizes(&mut file).map_err(|_| READ_ERROR)?;
+            if file.metadata().map_err(|_| READ_ERROR)?.len()
+                != (8 + sizes.iter().sum::<usize>()) as u64
+            {
+                return Err(READ_ERROR.into());
+            }
+            file.seek(io::SeekFrom::Current(
+                sizes[..index].iter().sum::<usize>() as i64
+            ))
+            .map_err(|_| READ_ERROR)?;
+            file.take(sizes[index] as u64)
+                .read_to_end(&mut bytes)
+                .map_err(|_| READ_ERROR)?;
+            if bytes.len() != sizes[index] {
+                return Err(READ_ERROR.into());
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            File::open(packaged_path()?.join(geo::NAMES[index]))
+                .and_then(|file| {
+                    file.take((geo::MAX_FILE_SIZE + 1) as u64)
+                        .read_to_end(&mut bytes)
+                })
+                .map_err(|_| READ_ERROR)?;
+            if bytes.len() > geo::MAX_FILE_SIZE {
+                return Err(READ_ERROR.into());
+            }
+        }
+        Err(_) => return Err(READ_ERROR.into()),
+    }
+    let mut codes = parse_groups(&bytes).ok_or(INVALID_FILES)?;
+    if index == 0 {
+        codes.retain(|code| {
+            code.len() <= 24
+                && code
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        });
+    }
+    Ok(codes)
+}
+
+// Both Xray databases use protobuf repeated field 1 for records and field 1 for each code.
+fn parse_groups(mut bytes: &[u8]) -> Option<Vec<String>> {
+    fn varint(bytes: &mut &[u8]) -> Option<u64> {
+        let mut value = 0;
+        for shift in (0..64).step_by(7) {
+            let (&byte, rest) = bytes.split_first()?;
+            *bytes = rest;
+            if shift == 63 && byte > 1 {
+                return None;
+            }
+            value |= u64::from(byte & 0x7f) << shift;
+            if byte < 0x80 {
+                return Some(value);
+            }
+        }
+        None
+    }
+
+    fn field<'a>(bytes: &mut &'a [u8]) -> Option<(u64, &'a [u8])> {
+        let tag = varint(bytes)?;
+        let size = match tag & 7 {
+            0 => {
+                varint(bytes)?;
+                0
+            }
+            1 => 8,
+            2 => usize::try_from(varint(bytes)?).ok()?,
+            5 => 4,
+            _ => return None,
+        };
+        let (value, rest) = bytes.split_at_checked(size)?;
+        *bytes = rest;
+        Some((tag, value))
+    }
+
+    let mut codes = std::collections::BTreeSet::new();
+    while !bytes.is_empty() {
+        let (tag, mut record) = field(&mut bytes)?;
+        if tag != 10 {
+            continue;
+        }
+        while !record.is_empty() {
+            let (tag, value) = field(&mut record)?;
+            if tag == 10 {
+                if let Ok(code) = std::str::from_utf8(value)
+                    && !code.is_empty()
+                    && code.len() <= 253
+                    && code
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b".-_".contains(&byte))
+                {
+                    codes.insert(code.to_ascii_lowercase());
+                }
+                break;
+            }
+        }
+    }
+    Some(codes.into_iter().collect())
+}
+
+#[cfg(test)]
+mod group_tests {
+    use super::parse_groups;
+
+    #[test]
+    fn finds_unique_codes_and_skips_record_payloads() {
+        let data = b"\x0a\x09\x12\x03foo\x0a\x02RU\x0a\x04\x0a\x02CN\x0a\x04\x0a\x02RU";
+        assert_eq!(parse_groups(data).unwrap(), ["cn", "ru"]);
+        assert!(parse_groups(&data[..data.len() - 1]).is_none());
+    }
+}

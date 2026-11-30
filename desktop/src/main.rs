@@ -992,6 +992,22 @@ async fn launch_split_app(app: AppHandle, program: String) -> Result<(), String>
 }
 
 #[tauri::command]
+async fn geofile_groups(app: AppHandle, kind: String) -> Result<Vec<String>, String> {
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        let path = geofiles::bundle_path(&app)?;
+        tauri::async_runtime::spawn_blocking(move || geofiles::groups(&path, &kind))
+            .await
+            .map_err(|_| "Не удалось прочитать группы геофайлов".to_owned())?
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = (app, kind);
+        Ok(Vec::new())
+    }
+}
+
+#[tauri::command]
 fn geofiles_status(app: AppHandle) -> Result<serde_json::Value, String> {
     #[cfg(any(windows, target_os = "linux"))]
     return geofiles::status(&geofiles::bundle_path(&app)?);
@@ -1346,6 +1362,7 @@ fn main() {
             set_language,
             change_account_password,
             geofiles_status,
+            geofile_groups,
             update_geofiles,
             reset_geofiles,
             launch_split_app,

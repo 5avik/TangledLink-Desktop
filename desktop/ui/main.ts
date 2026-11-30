@@ -4,6 +4,7 @@ import { saveStatus } from "./save-status";
 import { t, locale } from "./i18n";
 import "./preferences";
 import "./geofiles";
+import "./geo-suggestions";
 import "./split-apps";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -25,8 +26,7 @@ const toggle = document.querySelector<HTMLButtonElement>("#toggle")!;
 const message = document.querySelector<HTMLParagraphElement>("#message")!;
 
 const connection = document.querySelector<HTMLElement>(".connection")!;
-const picker = document.querySelector<HTMLElement>("#server-picker")!;
-const serverPanel = document.querySelector<HTMLElement>("#server-panel")!;
+const serverPanel = document.querySelector<HTMLDialogElement>("#server-panel")!;
 const serverTrigger = document.querySelector<HTMLButtonElement>("#server-trigger")!;
 const selectedServer = document.querySelector("#selected-server")!;
 const selectedProtocol = document.querySelector("#selected-protocol")!;
@@ -207,6 +207,7 @@ function renderControls() {
   setBillingAccount(current.account);
   accountMessage.textContent = message.textContent;
   if (!signed && accountDialog.open) accountDialog.close();
+  if (!signed) setServerPanel(false);
   const wasHidden = signIn.hidden;
   const checking = !ready || current.checking_session;
   startup.hidden = !checking;
@@ -517,39 +518,48 @@ async function refresh() {
 }
 
 function setServerPanel(open: boolean, restoreFocus = false) {
-  serverPanel.hidden = !open;
-  serverTrigger.setAttribute("aria-expanded", String(open));
+  if (open === serverPanel.open) return;
   if (open) {
+    serverPanel.showModal();
+    serverTrigger.setAttribute("aria-expanded", "true");
     if (!serverTools.hidden) search.focus();
-    else serverTrigger.focus();
-  } else if (restoreFocus) {
-    serverTrigger.focus();
+    list.querySelector("input:checked")?.scrollIntoView({ block: "nearest" });
+  } else {
+    serverPanel.close();
+    if (restoreFocus) serverTrigger.focus();
   }
 }
 
-serverTrigger.addEventListener("click", () => setServerPanel(serverPanel.hidden));
-document.addEventListener("pointerdown", event => {
-  if (!serverPanel.hidden && event.target instanceof Node && !picker.contains(event.target)) setServerPanel(false);
+serverPanel.addEventListener("close", () => serverTrigger.setAttribute("aria-expanded", "false"));
+serverTrigger.addEventListener("click", () => setServerPanel(true));
+
+function focusServer(step: number) {
+  const radios = Array.from(list.querySelectorAll<HTMLInputElement>("input:not(:disabled)"));
+  if (!radios.length) return;
+  const index = radios.indexOf(document.activeElement as HTMLInputElement);
+  const next = index < 0 ? (step > 0 ? 0 : radios.length - 1) : (index + step + radios.length) % radios.length;
+  radios[next].focus();
+}
+
+serverTrigger.addEventListener("keydown", event => {
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  event.preventDefault();
+  setServerPanel(true);
+  focusServer(event.key === "ArrowDown" ? 1 : -1);
 });
-picker.addEventListener("focusout", event => {
-  if (event.relatedTarget instanceof Node && !picker.contains(event.relatedTarget)) setServerPanel(false);
-});
-picker.addEventListener("keydown", event => {
-  if (event.key === "Escape" && !serverPanel.hidden) {
+
+serverPanel.addEventListener("keydown", event => {
+  const target = event.target;
+  const isRadio = target instanceof HTMLInputElement && target.type === "radio";
+  if (event.key === "Escape") {
     event.preventDefault();
     setServerPanel(false, true);
-  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-    if (!(event.target === search || event.target === serverTrigger || event.target instanceof HTMLInputElement)) return;
+  } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && (target === search || isRadio)) {
     event.preventDefault();
-    if (serverPanel.hidden) setServerPanel(true);
-    const radios = Array.from(list.querySelectorAll<HTMLInputElement>("input:not(:disabled)"));
-    if (!radios.length) return;
-    const index = radios.indexOf(document.activeElement as HTMLInputElement);
-    const next = event.key === "ArrowDown" ? index + 1 : index < 0 ? radios.length - 1 : index - 1;
-    radios[(next + radios.length) % radios.length].focus();
-  } else if (event.key === "Enter" && event.target instanceof HTMLInputElement && event.target.type === "radio") {
+    focusServer(event.key === "ArrowDown" ? 1 : -1);
+  } else if (event.key === "Enter" && isRadio) {
     event.preventDefault();
-    event.target.click();
+    target.click();
   }
 });
 

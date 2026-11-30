@@ -107,20 +107,10 @@
           <div class="server-section">
             <h2 id="server-heading">Сервер</h2>
             <div class="server-picker" id="server-picker">
-              <button id="server-trigger" type="button" class="server-trigger" aria-controls="server-panel" aria-expanded="false">
+              <button id="server-trigger" type="button" class="server-trigger" aria-controls="server-panel" aria-haspopup="dialog" aria-expanded="false">
                 <span class="selector-content"><strong id="selected-server">Выбери сервер</strong><span class="transport" id="selected-protocol"></span></span>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
               </button>
-              <section id="server-panel" class="server-panel" aria-label="Серверы" hidden>
-                <div id="server-tools" class="field-row server-tools" hidden>
-                  <input id="server-search" type="search" placeholder="Поиск сервера" aria-label="Поиск сервера">
-                  <div class="measure-actions">
-                    <button id="measure-latency" class="secondary" type="button" title="Проверка прямого TCP-подключения к адресу сервера">Задержка TCP</button>
-                    <button id="sort-latency" class="secondary" type="button" aria-pressed="false" hidden>По задержке</button>
-                  </div>
-                </div>
-                <div id="servers" class="servers" role="group" aria-label="Серверы"></div>
-              </section>
             </div>
             <button id="switch-server" class="secondary switch-server" hidden>Переключить</button>
           </div>
@@ -169,8 +159,10 @@
                 <p class="caption">В режиме SOCKS5 укажи прокси 127.0.0.1:10808 в каждом приложении, которое должно ходить через TangledLink.</p>
                 <label for="direct-domains">Домены напрямую (по одному на строку)</label>
                 <textarea id="direct-domains" rows="3" spellcheck="false" placeholder="example.org"></textarea>
+                <div class="geo-suggestions" id="direct-domains-suggestions" hidden></div>
                 <label for="direct-ips">IP и сети напрямую (по одной на строку)</label>
                 <textarea id="direct-ips" rows="3" spellcheck="false" placeholder="192.0.2.0/24"></textarea>
+                <div class="geo-suggestions" id="direct-ips-suggestions" hidden></div>
                 <p class="caption">Указывай группы geosite: в списке доменов и geoip: в списке сетей. Набор групп зависит от источника. Для российских доменов попробуй geosite:category-ru.</p>
                 <label class="checkbox-setting"><input id="vpn-ipv6" type="checkbox"> IPv6 в туннеле</label>
                 <p class="caption">Действует в режимах TUN после переподключения. Если выключено, IPv6-трафик идёт по обычным маршрутам системы.</p>
@@ -237,6 +229,21 @@
       </div>
     </div>
   </main>
+
+  <dialog id="server-panel" class="server-panel" aria-labelledby="server-panel-heading">
+    <div class="dialog-header">
+      <h2 id="server-panel-heading">Серверы</h2>
+      <button type="button" class="icon-button" data-close-dialog aria-label="Закрыть">×</button>
+    </div>
+    <div id="server-tools" class="field-row server-tools" hidden>
+      <input id="server-search" type="search" placeholder="Поиск сервера" aria-label="Поиск сервера">
+      <div class="measure-actions">
+        <button id="measure-latency" class="secondary" type="button" title="Проверка прямого TCP-подключения к адресу сервера">Задержка TCP</button>
+        <button id="sort-latency" class="secondary" type="button" aria-pressed="false" hidden>По задержке</button>
+      </div>
+    </div>
+    <div id="servers" class="servers" role="group" aria-label="Серверы"></div>
+  </dialog>
 
   <dialog id="account" class="panel-dialog" aria-labelledby="account-heading">
         <div class="dialog-header">

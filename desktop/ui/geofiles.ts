@@ -53,6 +53,7 @@ async function perform(action: "status" | "update" | "reset") {
     } else {
       status = await invoke("geofiles_status");
     }
+    if (action !== "status") document.dispatchEvent(new Event("geofiles-changed"));
   } catch (error) {
     feedback = String(error);
   } finally {
