@@ -170,7 +170,7 @@ pub fn checkout(session: &Session, action: Checkout) -> Result<Order, String> {
 
 impl Order {
     fn url(&self) -> Option<Url> {
-        if self.status != "pending" {
+        if self.status != "pending" || self.amount_kopecks == Some(0) {
             return None;
         }
         let url = Url::parse(self.payment_url.as_deref()?).ok()?;
@@ -250,6 +250,25 @@ fn open(url: &Url) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zero_amount_and_null_checkout_are_valid() {
+        for status in ["pending", "paid"] {
+            let order: Order = serde_json::from_value(serde_json::json!({
+                "id": "free-renewal", "status": status, "amountKopecks": 0,
+                "promoCode": "FREE100", "paymentUrl": null,
+                "expiresAt": if status == "paid" { Some(2_000_000_000_000u64) } else { None },
+                "pendingSync": false
+            }))
+            .unwrap();
+            assert_eq!(order.amount_kopecks, Some(0));
+            assert!(order.url().is_none());
+            assert!(order.open_checkout().is_ok());
+            let value = serde_json::to_value(order).unwrap();
+            assert_eq!(value["amountKopecks"], 0);
+            assert_eq!(value["canPay"], false);
+        }
+    }
 
     #[test]
     fn only_pending_orders_can_open_https_checkout() {

@@ -18,6 +18,8 @@ export const english: Record<string, string> = {
   "Оплата подтверждена. Подписка обновляется…": "Payment confirmed. Updating your subscription\u2026",
   "Оплата подтверждена.": "Payment confirmed.",
   "Оплата обрабатывается.": "Payment is being processed.",
+  "Предыдущий заказ оплачен. Срок подписки истёк.": "The previous order was paid. The subscription has expired.",
+  "Промокод покрыл всю сумму. Ждём подтверждения от Lava.top": "The promo code covered the full amount. Waiting for confirmation from Lava.top.",
   "Ожидаем оплату.": "Awaiting payment.",
   "Проверь статус заказа.": "Check the order status.",
   "Оплата временно недоступна.": "Payment is temporarily unavailable.",
