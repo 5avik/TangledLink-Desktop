@@ -791,11 +791,14 @@ fn billing_session(shared: &Shared) -> Result<account::Session, String> {
 }
 
 #[tauri::command]
-async fn billing_status(app: AppHandle) -> Result<billing::Billing, String> {
+async fn billing_status(
+    app: AppHandle,
+    order_id: Option<String>,
+) -> Result<billing::Billing, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let shared = app.state::<Shared>();
         let session = billing_session(&shared)?;
-        let billing = billing::load(&session)?;
+        let billing = billing::load(&session, order_id.as_deref())?;
         if billing_session(&shared)? != session {
             return Err("Сессия истекла. Войди снова.".into());
         }

@@ -35,6 +35,8 @@ pub struct Billing {
     pub plans: Vec<Plan>,
     pub order: Option<Order>,
     pub instructions: Option<String>,
+    #[serde(default, rename = "keyedPurchases")]
+    pub keyed_purchases: bool,
 }
 
 #[derive(Deserialize)]
@@ -48,6 +50,7 @@ pub enum Checkout {
         plan_id: String,
         email: String,
         promo_code: String,
+        purchase_key: Option<String>,
     },
     Resume {
         order_id: String,
@@ -88,6 +91,8 @@ fn request<T: serde::de::DeserializeOwned>(
         let error = serde_json::from_str::<serde_json::Value>(&body).ok();
         return Err(match error.as_ref().and_then(|e| e["error"].as_str()) {
             Some("invalid_email") => "Укажи корректную почту для чека.",
+            Some("checkout_changed") => "Параметры покупки изменились. Начни новый заказ.",
+            Some("order_not_found") => "Заказ не найден.",
             Some("invalid_promo") => "Промокод недействителен.",
             Some(
                 "promo_order_locked"
@@ -103,8 +108,13 @@ fn request<T: serde::de::DeserializeOwned>(
     serde_json::from_str(&body).map_err(|_| UNAVAILABLE.into())
 }
 
-pub fn load(session: &Session) -> Result<Billing, String> {
-    let mut billing: Billing = request(session, "/v1/billing", None)?;
+pub fn load(session: &Session, order_id: Option<&str>) -> Result<Billing, String> {
+    let path = match order_id {
+        Some(id) if valid_order_id(id) => format!("/v1/billing/orders/{id}"),
+        Some(_) => return Err("Заказ не найден.".into()),
+        None => "/v1/billing".into(),
+    };
+    let mut billing: Billing = request(session, &path, None)?;
     if billing.plan.currency.as_deref() != Some("RUB") {
         return Err(UNAVAILABLE.into());
     }
@@ -126,12 +136,19 @@ pub fn load(session: &Session) -> Result<Billing, String> {
     Ok(billing)
 }
 
+fn valid_order_id(id: &str) -> bool {
+    id.strip_prefix("TL-").is_some_and(|suffix| {
+        suffix.len() == 24 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
+    })
+}
+
 pub fn checkout(session: &Session, action: Checkout) -> Result<Order, String> {
     let payload = match action {
         Checkout::Create {
             plan_id,
             email,
             promo_code,
+            purchase_key,
         } => {
             let email = email.trim();
             if email.len() > 254
@@ -155,7 +172,12 @@ pub fn checkout(session: &Session, action: Checkout) -> Result<Order, String> {
             {
                 return Err("Промокод недействителен.".into());
             }
-            serde_json::json!({"planId":plan_id, "email":email, "promoCode":promo})
+            let mut payload =
+                serde_json::json!({"planId":plan_id, "email":email, "promoCode":promo});
+            if let Some(key) = purchase_key {
+                payload["purchaseKey"] = key.into();
+            }
+            payload
         }
         Checkout::Resume { order_id } => serde_json::json!({"orderId":order_id}),
     };
