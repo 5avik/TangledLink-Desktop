@@ -16,6 +16,7 @@ type Snapshot = { windows?: boolean; traffic?: { received: number; sent: number 
 const serverTools = document.querySelector<HTMLDivElement>("#server-tools")!;
 const search = document.querySelector<HTMLInputElement>("#server-search")!;
 const measure = document.querySelector<HTMLButtonElement>("#measure-latency")!;
+const latencyMode = document.querySelector<HTMLSelectElement>("#latency-mode")!;
 const sortLatency = document.querySelector<HTMLButtonElement>("#sort-latency")!;
 const list = document.querySelector<HTMLDivElement>("#servers")!;
 const status = document.querySelector<HTMLParagraphElement>("#status")!;
@@ -219,7 +220,9 @@ function renderControls() {
   logoutButton.disabled = busy;
   accountNotice.textContent = t(current.account_notice ?? "");
   serverTools.hidden = current.servers.length === 0;
-  measure.disabled = busy || active;
+  measure.textContent = t(latencyMode.value === "https" ? "Реальная задержка" : "Задержка TCP");
+  measure.disabled = latencyMode.disabled = busy || active;
+  document.querySelector("#latency-status")!.textContent = message.textContent;
   sortLatency.hidden = latency.length === 0;
   sortLatency.setAttribute("aria-pressed", String(sortByLatency));
   for (const radio of list.querySelectorAll<HTMLInputElement>("input")) {
@@ -343,14 +346,21 @@ sortLatency.addEventListener("click", () => {
   renderControls();
 });
 
+latencyMode.addEventListener("change", () => {
+  clearLatency();
+  renderServers();
+  renderControls();
+});
+
 measure.addEventListener("click", () => {
+  const throughProxy = latencyMode.value === "https";
   void act(async () => {
-    latency = await invoke<(number | null)[]>("measure_latency");
+    latency = await invoke<(number | null)[]>("measure_latency", { throughProxy });
     return current;
   }, () => {
     renderServers();
-    message.textContent = t("Проверены TCP-подключения к серверам");
-  }, t("Проверяем задержку TCP…"));
+    message.textContent = t(throughProxy ? "Проверены HTTPS-запросы через серверы" : "Проверены TCP-подключения к серверам");
+  }, t(throughProxy ? "Проверяем задержку через серверы…" : "Проверяем задержку TCP…"));
 });
 
 toggle.addEventListener("click", () => {

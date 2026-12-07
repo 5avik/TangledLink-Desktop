@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod account;
+#[cfg(any(windows, target_os = "linux"))]
+mod announcements;
 mod billing;
 #[cfg(any(windows, target_os = "linux"))]
 mod geofiles;
@@ -244,13 +246,16 @@ async fn status(state: State<'_, Shared>) -> Result<Snapshot, String> {
 }
 
 #[tauri::command]
-async fn measure_latency(app: AppHandle) -> Result<Vec<Option<u64>>, String> {
+async fn measure_latency(
+    app: AppHandle,
+    through_proxy: Option<bool>,
+) -> Result<Vec<Option<u64>>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let endpoints = {
-            let shared = app.state::<Shared>();
+        let shared = app.state::<Shared>();
+        let profiles = {
             let mut client = lock(&shared)?;
             if client.snapshot()?.active.is_some() {
-                return Err("Отключи VPN для прямой проверки TCP".into());
+                return Err("Отключи VPN для проверки задержки".into());
             }
             if client.profiles().len() > 128 {
                 return Err("Проверка поддерживает список до 128 серверов".into());
@@ -258,14 +263,35 @@ async fn measure_latency(app: AppHandle) -> Result<Vec<Option<u64>>, String> {
             client
                 .profiles()
                 .iter()
-                .map(|profile| {
-                    let node = &profile.outbound["settings"]["vnext"][0];
-                    let host = node["address"].as_str()?.to_owned();
-                    let port = u16::try_from(node["port"].as_u64()?).ok()?;
-                    Some((host, port))
-                })
+                .map(|profile| profile.outbound.clone())
                 .collect::<Vec<_>>()
         };
+        #[cfg(any(windows, target_os = "linux"))]
+        if through_proxy == Some(true) {
+            #[cfg(target_os = "linux")]
+            let core = std::path::PathBuf::from(tangledlink_desktop::linux::CORE);
+            #[cfg(windows)]
+            let core = windows_core_path()?;
+            let result = latency::measure_through_profiles(&core, &profiles)?;
+            if !lock(&shared)?
+                .profiles()
+                .iter()
+                .map(|profile| &profile.outbound)
+                .eq(profiles.iter())
+            {
+                return Err("Список серверов изменился. Запусти замер снова.".into());
+            }
+            return Ok(result);
+        }
+        let endpoints = profiles
+            .iter()
+            .map(|outbound| {
+                let node = &outbound["settings"]["vnext"][0];
+                let host = node["address"].as_str()?;
+                let port = u16::try_from(node["port"].as_u64()?).ok()?;
+                Some((host, port))
+            })
+            .collect::<Vec<_>>();
         let mut times = vec![None; endpoints.len()];
         let workers = 6;
         std::thread::scope(|scope| {
@@ -280,6 +306,14 @@ async fn measure_latency(app: AppHandle) -> Result<Vec<Option<u64>>, String> {
                 });
             }
         });
+        if !lock(&shared)?
+            .profiles()
+            .iter()
+            .map(|profile| &profile.outbound)
+            .eq(profiles.iter())
+        {
+            return Err("Список серверов изменился. Запусти замер снова.".into());
+        }
         Ok(times)
     })
     .await
@@ -1336,6 +1370,8 @@ fn main() {
     }
     let builder = tauri::Builder::default();
     #[cfg(any(windows, target_os = "linux"))]
+    let builder = builder.plugin(tauri_plugin_notification::init());
+    #[cfg(any(windows, target_os = "linux"))]
     let builder = builder.manage(UpdateLock::default());
     let app = builder
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -1391,6 +1427,8 @@ fn main() {
                     });
                 }
             }
+            #[cfg(any(windows, target_os = "linux"))]
+            announcements::start(app.handle().clone());
             // Keep subscription checks running when the window is closed to the tray.
             let subscription_app = app.handle().clone();
             std::thread::spawn(move || {

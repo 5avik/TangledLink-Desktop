@@ -126,14 +126,15 @@ main > .message { flex: none; margin: 0; padding: 7px 18px; background: var(--su
 .server-trigger svg, .account-arrow { color: var(--muted); transition: transform .2s; }
 .server-trigger[aria-expanded="true"] svg { transform: rotate(180deg); }
 .server-panel[open] {
-  display: grid; grid-template-rows: auto auto minmax(0, 1fr);
+  display: grid; grid-template-rows: auto auto auto minmax(0, 1fr);
   width: min(640px, calc(100% - 28px)); height: min(650px, calc(100vh - 28px));
   overflow: hidden;
 }
 .server-panel .server-tools { margin-bottom: 10px; }
-.server-panel .servers { grid-row: 3; min-height: 0; }
+.server-panel .servers { grid-row: 4; min-height: 0; }
 .server-tools { display: grid; gap: 6px; margin-bottom: 7px; min-width: 0; }
 .measure-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.measure-actions select { min-width: 0; max-width: 100%; color: var(--text); background: var(--surface); border: 1px solid var(--line); }
 .measure-actions button { padding: 5px 8px; font-size: 11px; }
 .measure-actions button[aria-pressed="true"] { border-color: var(--positive); }
 .servers { overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 2px; }
