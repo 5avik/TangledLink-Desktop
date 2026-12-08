@@ -3669,7 +3669,7 @@ dependencies = [
 
 [[package]]
 name = "tangledlink-app"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "libc",
  "semver",
@@ -3689,7 +3689,7 @@ dependencies = [
 
 [[package]]
 name = "tangledlink-desktop"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "base64 0.22.1",
  "ctrlc",

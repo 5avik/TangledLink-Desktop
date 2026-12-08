@@ -16,7 +16,8 @@ type Snapshot = { windows?: boolean; traffic?: { received: number; sent: number 
 const serverTools = document.querySelector<HTMLDivElement>("#server-tools")!;
 const search = document.querySelector<HTMLInputElement>("#server-search")!;
 const measure = document.querySelector<HTMLButtonElement>("#measure-latency")!;
-const latencyMode = document.querySelector<HTMLSelectElement>("#latency-mode")!;
+const measureTcp = document.querySelector<HTMLButtonElement>("#measure-tcp")!;
+const latencyStatus = document.querySelector("#latency-status")!;
 const sortLatency = document.querySelector<HTMLButtonElement>("#sort-latency")!;
 const list = document.querySelector<HTMLDivElement>("#servers")!;
 const status = document.querySelector<HTMLParagraphElement>("#status")!;
@@ -89,6 +90,7 @@ let resendTimer: number | undefined;
 let current: Snapshot = { can_quit: false, checking_session: false, servers: [], active: null, selected: 0, warning: null, account: null, account_notice: null, subscribed: null, usage: null };
 
 let latency: (number | null)[] = [];
+let latencyBlocked = false;
 let sortByLatency = false;
 let pendingServer: number | null = null;
 let busy = false;
@@ -220,9 +222,10 @@ function renderControls() {
   logoutButton.disabled = busy;
   accountNotice.textContent = t(current.account_notice ?? "");
   serverTools.hidden = current.servers.length === 0;
-  measure.textContent = t(latencyMode.value === "https" ? "Реальная задержка" : "Задержка TCP");
-  measure.disabled = latencyMode.disabled = busy || active;
-  document.querySelector("#latency-status")!.textContent = message.textContent;
+  measure.disabled = measureTcp.disabled = busy;
+  if (!active) latencyBlocked = false;
+  latencyStatus.toggleAttribute("data-warning", latencyBlocked);
+  latencyStatus.textContent = latencyBlocked ? t("Отключи VPN для проверки задержки") : message.textContent;
   sortLatency.hidden = latency.length === 0;
   sortLatency.setAttribute("aria-pressed", String(sortByLatency));
   for (const radio of list.querySelectorAll<HTMLInputElement>("input")) {
@@ -346,14 +349,14 @@ sortLatency.addEventListener("click", () => {
   renderControls();
 });
 
-latencyMode.addEventListener("change", () => {
+function measureLatency(throughProxy: boolean) {
+  if (current.active !== null) {
+    latencyBlocked = true;
+    renderControls();
+    return;
+  }
   clearLatency();
   renderServers();
-  renderControls();
-});
-
-measure.addEventListener("click", () => {
-  const throughProxy = latencyMode.value === "https";
   void act(async () => {
     latency = await invoke<(number | null)[]>("measure_latency", { throughProxy });
     return current;
@@ -361,7 +364,10 @@ measure.addEventListener("click", () => {
     renderServers();
     message.textContent = t(throughProxy ? "Проверены HTTPS-запросы через серверы" : "Проверены TCP-подключения к серверам");
   }, t(throughProxy ? "Проверяем задержку через серверы…" : "Проверяем задержку TCP…"));
-});
+}
+
+measureTcp.addEventListener("click", () => measureLatency(false));
+measure.addEventListener("click", () => measureLatency(true));
 
 toggle.addEventListener("click", () => {
   if (busy) return;

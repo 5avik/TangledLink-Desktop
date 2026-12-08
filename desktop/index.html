@@ -238,10 +238,7 @@
     <div id="server-tools" class="field-row server-tools" hidden>
       <input id="server-search" type="search" placeholder="Поиск сервера" aria-label="Поиск сервера">
       <div class="measure-actions">
-        <select id="latency-mode" aria-label="Способ замера задержки">
-          <option value="https">Через сервер (HTTPS)</option>
-          <option value="tcp">Прямой TCP</option>
-        </select>
+        <button id="measure-tcp" class="secondary" type="button">Задержка по TCP</button>
         <button id="measure-latency" class="secondary" type="button">Реальная задержка</button>
         <button id="sort-latency" class="secondary" type="button" aria-pressed="false" hidden>По задержке</button>
       </div>
