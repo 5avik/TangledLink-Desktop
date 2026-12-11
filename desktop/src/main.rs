@@ -1373,6 +1373,7 @@ fn main() {
     let builder = builder.plugin(tauri_plugin_notification::init());
     #[cfg(any(windows, target_os = "linux"))]
     let builder = builder.manage(UpdateLock::default());
+    let builder = builder.manage(Mutex::new(announcements::History::default()));
     let app = builder
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             let _ = show_window(app);
@@ -1391,6 +1392,7 @@ fn main() {
             status,
             connect,
             measure_latency,
+            announcements::notification_history,
             disconnect,
             quit,
             set_close_to_tray,

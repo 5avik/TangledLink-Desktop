@@ -71,6 +71,9 @@ button:disabled { opacity: .5; cursor: default; }
   overflow-y: auto;
 }
 .section-nav { display: grid; gap: 3px; }
+#sidebar-status:has(.message:empty) { display: none; }
+#sidebar-status { min-height: 0; overflow: auto; }
+#sidebar-status .message { margin: 0 8px; padding: 8px; border-inline-start: 2px solid var(--line); background: var(--surface); }
 .section-nav button {
   display: flex; align-items: center; gap: 10px;
   text-align: start; padding: 11px 12px; border-radius: 0;
@@ -85,9 +88,27 @@ button:disabled { opacity: .5; cursor: default; }
 .connection {
   display: grid; justify-items: center; align-content: center; gap: 12px; text-align: center;
   min-height: 192px; padding: clamp(14px, 3vw, 28px); border: 1px solid var(--line);
+  position: relative; isolation: isolate;
   background-color: var(--surface);
-  background-image: radial-gradient(color-mix(in srgb, var(--positive) 24%, transparent) .8px, transparent 1px);
+}
+.connection::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  pointer-events: none; opacity: .5;
+  background-image: radial-gradient(color-mix(in srgb, var(--positive) 48%, transparent) .8px, transparent 1px);
   background-size: 14px 14px;
+}
+.connection[data-state="connecting"]::before { animation: connection-dots 1.5s ease-in-out infinite; }
+.connection[data-state="connected"]::after {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  pointer-events: none; opacity: 0;
+  background: radial-gradient(var(--positive) 1.15px, transparent 1.5px) 0 0 / 14px 14px;
+  mask: linear-gradient(90deg, transparent 34%, #000 50%, transparent 66%) 100% 0 / 300% 100% no-repeat;
+  animation: connection-dot-wave 3s ease-in-out infinite;
+}
+@keyframes connection-dots { 50% { opacity: 1; } }
+@keyframes connection-dot-wave {
+  0% { opacity: 1; mask-position: 100% 0; }
+  82%, 100% { opacity: 1; mask-position: 0 0; }
 }
 .status { font-size: clamp(23px, 5.5vw, 46px); font-weight: 700; line-height: 1.12; letter-spacing: -.04em; margin: 0; }
 .status::before {
@@ -96,7 +117,6 @@ button:disabled { opacity: .5; cursor: default; }
 }
 .connection[data-state="connected"] .status::before,
 .connection[data-state="connecting"] .status::before { background: var(--positive); }
-.connection[data-state="connecting"] .status::before { animation: status-pulse 1.2s ease-in-out infinite; }
 .connection[data-state="connected"] .status::before { animation: status-confirm .24s ease-out; }
 .connection[data-state="error"] .status::before { background: var(--danger); }
 .power {
@@ -230,7 +250,6 @@ form label, #preferences label { display: block; font-size: 13px; margin: 10px 0
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
 
 @keyframes appear { from { transform: translateY(4px); opacity: 0; } }
-@keyframes status-pulse { 50% { opacity: .45; transform: scale(.8); } }
 @keyframes status-confirm { from { transform: scale(.8); } 60% { transform: scale(1.2); } }
 @keyframes server-panel-open { from { transform: translateY(8px) scale(.99); opacity: 0; } }
 @keyframes fade-in { from { opacity: 0; } }
@@ -273,3 +292,40 @@ form label, #preferences label { display: block; font-size: 13px; margin: 10px 0
 }
 .geo-suggestions button { padding: 4px 8px; text-align: start; font: 12px/1.4 var(--mono); overflow-wrap: anywhere; }
 .geo-suggestions button[data-selected] { border-color: var(--positive); }
+
+.sidebar-account {
+  display: grid; grid-template-columns: minmax(0, 1fr) 34px; align-items: center;
+  gap: 5px; margin: auto 8px 0;
+}
+.sidebar-account .account-trigger { margin: 0; min-width: 0; min-height: 34px; }
+#notifications-trigger { position: relative; }
+#notifications-trigger[data-unread]::after {
+  content: ""; position: absolute; inset: 5px 5px auto auto;
+  width: 7px; height: 7px; border-radius: 50%; background: var(--positive);
+}
+#notifications-dialog { width: min(460px, calc(100% - 28px)); }
+#notifications-list { list-style: none; display: grid; gap: 8px; padding: 0; margin: 0; }
+#notifications-list li {
+  border: 1px solid var(--line); background: var(--field);
+  padding: 10px 12px; overflow-wrap: anywhere;
+}
+#notifications-list p { margin: 3px 0 0; color: var(--muted); white-space: pre-wrap; }
+
+.tunnel-traffic dt span { color: var(--positive); font-size: 15px; }
+.server {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) max-content minmax(7ch, max-content);
+  box-shadow: inset 3px 0 transparent;
+}
+.server:has(input:checked) { box-shadow: inset 3px 0 var(--positive); }
+.server-protocol {
+  justify-self: end; padding: 2px 6px; border: 1px solid var(--line);
+  border-radius: 2px; background: var(--field); white-space: nowrap;
+}
+.server .delay { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 500px) {
+  .sidebar-account { margin-inline: 5px; }
+  .sidebar-account .account-trigger { padding-inline: 5px; }
+  .server { grid-template-columns: auto minmax(0, 1fr) max-content; }
+  .server-protocol { justify-self: start; }
+}

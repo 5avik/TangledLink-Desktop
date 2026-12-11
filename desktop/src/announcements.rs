@@ -3,10 +3,11 @@ use std::{
     fs,
     io::{self, Write},
     path::Path,
+    sync::Mutex,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_notification::NotificationExt;
 
@@ -19,7 +20,7 @@ struct Feed {
     announcements: Vec<Announcement>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Announcement {
     id: String,
     title: String,
@@ -44,6 +45,71 @@ fn pending<'a>(feed: &'a Feed, seen: &BTreeMap<String, u64>, now: u64) -> Vec<&'
         .collect()
 }
 
+#[derive(Clone, Serialize)]
+struct HistoryItem {
+    #[serde(flatten)]
+    announcement: Announcement,
+    unread: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct History {
+    public: Vec<HistoryItem>,
+    personal: Vec<HistoryItem>,
+    session: Option<crate::account::Session>,
+}
+
+fn remember(items: &mut Vec<HistoryItem>, feed: &Feed, seen: &BTreeMap<String, u64>, now: u64) {
+    for announcement in pending(feed, &BTreeMap::new(), now).into_iter().rev() {
+        if !items
+            .iter()
+            .any(|item| item.announcement.id == announcement.id)
+        {
+            items.insert(
+                0,
+                HistoryItem {
+                    announcement: announcement.clone(),
+                    unread: !seen.contains_key(&announcement.id),
+                },
+            );
+        }
+    }
+    items.truncate(30);
+}
+
+#[tauri::command]
+pub(crate) fn notification_history(
+    shared: tauri::State<'_, crate::Shared>,
+    history: tauri::State<'_, Mutex<History>>,
+    mark_read: bool,
+) -> Result<impl Serialize, String> {
+    let client = crate::lock(&shared)?;
+    let session = client
+        .account
+        .as_ref()
+        .map(|account| &account.session)
+        .filter(|session| !session.expired());
+    let mut history = history.lock().map_err(|error| error.to_string())?;
+    let History {
+        public,
+        personal,
+        session: owner,
+    } = &mut *history;
+    if owner.as_ref() != session {
+        personal.clear();
+        *owner = None;
+    }
+    let items = personal.iter_mut().chain(public);
+    let mut result = Vec::new();
+    for item in items {
+        if mark_read {
+            item.unread = false;
+        }
+        result.push(item.clone());
+    }
+    Ok(result)
+}
+
 pub fn start(app: AppHandle) {
     std::thread::spawn(move || {
         let Ok(dir) = app.path().app_local_data_dir() else {
@@ -60,36 +126,119 @@ pub fn start(app: AppHandle) {
         };
         let agent = crate::account::agent();
         let url = format!("{}/v1/announcements", crate::account::ROOT);
+        let personal_url = format!("{url}/personal");
         loop {
-            if let Some(feed) = fetch(&agent, &url)
-                && let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH)
-            {
-                let now = now.as_secs();
-                seen.retain(|_, expiry| *expiry > now);
-                for item in pending(&feed, &seen, now) {
-                    if seen.contains_key(&item.id) {
-                        continue;
-                    }
-                    if app
-                        .notification()
-                        .builder()
-                        .title(&item.title)
-                        .body(&item.body)
-                        .show()
-                        .is_ok()
-                    {
-                        seen.insert(item.id.clone(), item.expires_at);
-                        let _ = persist(&path, &seen);
-                    }
-                }
+            let session = crate::billing_session(&app.state::<crate::Shared>()).ok();
+            let public = fetch(&agent, &url, None);
+            let personal = session
+                .as_ref()
+                .and_then(|session| fetch(&agent, &personal_url, Some(session)));
+            if let Some(feed) = public {
+                cache_feed(&app, &feed, &seen, None);
+                show_pending(&app, &path, &mut seen, &feed, None);
+            }
+            if let (Some(feed), Some(session)) = (personal, session.as_ref()) {
+                cache_feed(&app, &feed, &seen, Some(session));
+                show_pending(&app, &path, &mut seen, &feed, Some(session));
             }
             std::thread::sleep(PERIOD);
         }
     });
 }
 
-fn fetch(agent: &ureq::Agent, url: &str) -> Option<Feed> {
-    let report = agent.get(url).call().ok()?;
+fn cache_feed(
+    app: &AppHandle,
+    feed: &Feed,
+    seen: &BTreeMap<String, u64>,
+    session: Option<&crate::account::Session>,
+) {
+    let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
+        return;
+    };
+    let shared = app.state::<crate::Shared>();
+    let Ok(client) = crate::lock(&shared) else {
+        return;
+    };
+    let state = app.state::<Mutex<History>>();
+    let Ok(mut history) = state.lock() else {
+        return;
+    };
+    let items = if let Some(session) = session {
+        if !client
+            .account
+            .as_ref()
+            .is_some_and(|account| &account.session == session && !session.expired())
+        {
+            return;
+        }
+        if history.session.as_ref() != Some(session) {
+            history.personal.clear();
+            history.session = Some(session.clone());
+        }
+        &mut history.personal
+    } else {
+        &mut history.public
+    };
+    remember(items, feed, seen, now.as_secs());
+}
+
+fn show_pending(
+    app: &AppHandle,
+    path: &Path,
+    seen: &mut BTreeMap<String, u64>,
+    feed: &Feed,
+    session: Option<&crate::account::Session>,
+) {
+    let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
+        return;
+    };
+    let now = now.as_secs();
+    seen.retain(|_, expiry| *expiry > now);
+    for item in pending(feed, seen, now) {
+        if let Some(session) = session {
+            let shared = app.state::<crate::Shared>();
+            let Ok(client) = crate::lock(&shared) else {
+                return;
+            };
+            if !client
+                .account
+                .as_ref()
+                .is_some_and(|account| &account.session == session && !session.expired())
+            {
+                return;
+            }
+            notify(app, item, path, seen);
+        } else {
+            notify(app, item, path, seen);
+        }
+    }
+}
+
+fn notify(app: &AppHandle, item: &Announcement, path: &Path, seen: &mut BTreeMap<String, u64>) {
+    if !seen.contains_key(&item.id)
+        && app
+            .notification()
+            .builder()
+            .title(&item.title)
+            .body(&item.body)
+            .show()
+            .is_ok()
+    {
+        seen.insert(item.id.clone(), item.expires_at);
+        let _ = persist(path, seen);
+    }
+}
+
+fn fetch(
+    agent: &ureq::Agent,
+    url: &str,
+    session: Option<&crate::account::Session>,
+) -> Option<Feed> {
+    let mut request = agent.get(url);
+    if let Some(session) = session {
+        request = request.header("Authorization", format!("Bearer {}", session.token()));
+    }
+    let report = request.call().ok()?;
     if report.status() != 200 {
         return None;
     }

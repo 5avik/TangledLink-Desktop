@@ -90,11 +90,17 @@
             <span>Настройки</span>
           </button>
         </nav>
+        <div id="sidebar-status"></div>
+        <div class="sidebar-account">
         <button id="account-title" class="account-trigger" type="button" aria-haspopup="dialog">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg>
           <span id="account-name"></span>
           <svg class="account-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
         </button>
+          <button id="notifications-trigger" class="icon-button" type="button" aria-label="Уведомления" title="Уведомления" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
+          </button>
+        </div>
       </aside>
 
       <div class="workspace">
@@ -116,8 +122,8 @@
           </div>
           <button type="button" class="secondary" data-refresh-subscription>Обновить подписку</button>
           <dl class="tunnel-traffic" aria-label="Трафик подключения">
-            <div><dt>Получено</dt><dd id="traffic-received">—</dd></div>
-            <div><dt>Отправлено</dt><dd id="traffic-sent">—</dd></div>
+            <div><dt><span aria-hidden="true">↓</span> Получено</dt><dd id="traffic-received">—</dd></div>
+            <div><dt><span aria-hidden="true">↑</span> Отправлено</dt><dd id="traffic-sent">—</dd></div>
           </dl>
         </section>
 
@@ -229,6 +235,15 @@
       </div>
     </div>
   </main>
+
+  <dialog id="notifications-dialog" aria-labelledby="notifications-heading">
+    <div class="dialog-header">
+      <h2 id="notifications-heading">Уведомления</h2>
+      <button type="button" class="icon-button" data-close-dialog aria-label="Закрыть">×</button>
+    </div>
+    <p id="notifications-status" class="caption" role="status"></p>
+    <ul id="notifications-list"></ul>
+  </dialog>
 
   <dialog id="server-panel" class="server-panel" aria-labelledby="server-panel-heading">
     <div class="dialog-header">

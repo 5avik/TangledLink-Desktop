@@ -2,7 +2,7 @@
 %global __os_install_post %{nil}
 %global _build_id_links none
 Name: tangledlink-desktop
-Version: 1.9.0
+Version: 1.9.1
 Release: 1
 Summary: TangledLink VPN client
 License: LicenseRef-TangledLink

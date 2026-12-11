@@ -1,5 +1,6 @@
 import { setBillingAccount } from "./billing";
 import "./updater";
+import { setNotificationAccount } from "./notifications";
 import { saveStatus } from "./save-status";
 import { t, locale } from "./i18n";
 import "./preferences";
@@ -25,6 +26,7 @@ const activeName = document.querySelector<HTMLParagraphElement>("#active-name")!
 const switchServer = document.querySelector<HTMLButtonElement>("#switch-server")!;
 const quitApp = document.querySelector<HTMLButtonElement>("#quit-app")!;
 const toggle = document.querySelector<HTMLButtonElement>("#toggle")!;
+const sidebarStatus = document.querySelector<HTMLDivElement>("#sidebar-status")!;
 const message = document.querySelector<HTMLParagraphElement>("#message")!;
 
 const connection = document.querySelector<HTMLElement>(".connection")!;
@@ -206,8 +208,11 @@ function renderControls() {
   trafficReceived.textContent = current.traffic ? formatBytes(current.traffic.received) : "—";
   trafficSent.textContent = current.traffic ? formatBytes(current.traffic.sent) : "—";
   const signed = current.account !== null;
+  if (signed && message.parentElement !== sidebarStatus) sidebarStatus.append(message);
+  if (!signed && message.parentElement === sidebarStatus) dashboard.before(message);
   accountName.textContent = current.account ?? "";
   setBillingAccount(current.account);
+  setNotificationAccount(current.account);
   accountMessage.textContent = message.textContent;
   if (!signed && accountDialog.open) accountDialog.close();
   if (!signed) setServerPanel(false);
@@ -292,7 +297,7 @@ function renderServers() {
     name.className = "server-name";
     name.textContent = label.name;
     const transport = document.createElement("span");
-    transport.className = "transport";
+    transport.className = "transport server-protocol";
     transport.textContent = label.transport || "—";
     row.append(radio, name, transport);
     const delay = document.createElement("span");
