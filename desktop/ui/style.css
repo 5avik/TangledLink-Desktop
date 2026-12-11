@@ -80,7 +80,7 @@ button:disabled { opacity: .5; cursor: default; }
 .section-nav [aria-current="page"] { background: var(--raised); border-inline-start-color: var(--positive); }
 .section-nav button:focus-visible { outline-offset: -3px; }
 .workspace { min-width: 0; overflow: auto; padding: clamp(12px, 3.5vw, 28px); border-inline-start: 1px solid var(--line); }
-.workspace-page { display: grid; gap: 18px; max-width: 900px; margin: 0 auto; overflow-wrap: anywhere; }
+.workspace-page { display: grid; gap: 18px; max-width: 900px; margin: 0 auto; overflow-wrap: anywhere; animation: appear .18s ease-out; }
 .page-title { margin: 0; font-size: clamp(22px, 4vw, 32px); letter-spacing: -.03em; }
 .connection {
   display: grid; justify-items: center; align-content: center; gap: 12px; text-align: center;
@@ -92,10 +92,12 @@ button:disabled { opacity: .5; cursor: default; }
 .status { font-size: clamp(23px, 5.5vw, 46px); font-weight: 700; line-height: 1.12; letter-spacing: -.04em; margin: 0; }
 .status::before {
   content: ""; display: inline-block; width: .31em; height: .31em; margin-inline-end: .36em;
-  vertical-align: .13em; background: var(--muted);
+  vertical-align: .13em; background: var(--muted); transition: background-color .2s;
 }
 .connection[data-state="connected"] .status::before,
 .connection[data-state="connecting"] .status::before { background: var(--positive); }
+.connection[data-state="connecting"] .status::before { animation: status-pulse 1.2s ease-in-out infinite; }
+.connection[data-state="connected"] .status::before { animation: status-confirm .24s ease-out; }
 .connection[data-state="error"] .status::before { background: var(--danger); }
 .power {
   width: min(100%, 300px); min-height: 44px; margin-top: 8px;
@@ -129,7 +131,9 @@ main > .message { flex: none; margin: 0; padding: 7px 18px; background: var(--su
   display: grid; grid-template-rows: auto auto auto minmax(0, 1fr);
   width: min(640px, calc(100% - 28px)); height: min(650px, calc(100vh - 28px));
   overflow: hidden;
+  animation: server-panel-open .2s ease-out;
 }
+.server-panel[open]::backdrop { animation: fade-in .18s ease-out; }
 .server-panel .server-tools { margin-bottom: 10px; }
 .server-panel .servers { grid-row: 4; min-height: 0; }
 .server-tools { display: grid; gap: 6px; margin-bottom: 7px; min-width: 0; }
@@ -137,14 +141,14 @@ main > .message { flex: none; margin: 0; padding: 7px 18px; background: var(--su
 .measure-actions button { padding: 5px 8px; font-size: 11px; }
 #latency-status[data-warning] { color: var(--danger); }
 .measure-actions button[aria-pressed="true"] { border-color: var(--positive); }
-.servers { overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 2px; }
-.server { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 8px; cursor: pointer; }
+.servers { overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 2px; }
+.server { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 8px; padding-inline-end: 20px; cursor: pointer; }
 .server + .server { border-top: 1px solid var(--line); }
 .server:hover, .server:has(input:checked) { background: var(--raised); }
 .server:focus-within { outline: 1px solid var(--positive); outline-offset: -1px; }
 .server input { flex: none; margin: 0; }
 .server-name { min-width: 0; flex: 1; overflow-wrap: anywhere; }
-.delay { min-width: 33px; text-align: right; }
+.delay { min-width: 33px; text-align: right; white-space: nowrap; }
 .empty { margin: 12px; }
 .switch-server { margin-top: 8px; }
 
@@ -226,6 +230,10 @@ form label, #preferences label { display: block; font-size: 13px; margin: 10px 0
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
 
 @keyframes appear { from { transform: translateY(4px); opacity: 0; } }
+@keyframes status-pulse { 50% { opacity: .45; transform: scale(.8); } }
+@keyframes status-confirm { from { transform: scale(.8); } 60% { transform: scale(1.2); } }
+@keyframes server-panel-open { from { transform: translateY(8px) scale(.99); opacity: 0; } }
+@keyframes fade-in { from { opacity: 0; } }
 @media (max-width: 500px) {
   .section-nav button { gap: 5px; padding: 10px 4px; font-size: 12px; }
   .section-nav svg, .account-trigger svg { width: 15px; height: 15px; }
@@ -237,7 +245,7 @@ form label, #preferences label { display: block; font-size: 13px; margin: 10px 0
   .tunnel-traffic div { padding-inline: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
+  *, *::before, *::after, dialog::backdrop { animation: none !important; transition: none !important; }
 }
 
 .subscription-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
