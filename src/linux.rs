@@ -31,7 +31,21 @@ pub fn tun_routes(endpoint: IpAddr, local_direct: bool) -> Vec<String> {
 
 pub use crate::vpn::Options;
 
+/// Only the unprivileged AppImage client uses its own copy of Xray.
+/// The Polkit helper must always use the system binary and system assets.
+pub fn client_core() -> std::path::PathBuf {
+    #[cfg(feature = "appimage")]
+    if let Ok(exe) = std::env::current_exe() {
+        return exe.with_file_name("xray");
+    }
+    CORE.into()
+}
+
 pub fn check_geo_rules(options: &Options, assets: &Path) -> bool {
+    check_with_core(options, assets, Path::new(CORE))
+}
+
+fn check_with_core(options: &Options, assets: &Path, core: &Path) -> bool {
     if !options.uses_geofiles() {
         return true;
     }
@@ -52,7 +66,7 @@ pub fn check_geo_rules(options: &Options, assets: &Path) -> bool {
         "outbounds": [{"tag": "direct", "protocol": "freedom"}],
         "routing": {"rules": rules},
     });
-    let Ok(mut child) = Command::new(CORE)
+    let Ok(mut child) = Command::new(core)
         .args(["run", "-test", "-c", "stdin:", "-format", "json"])
         .env_clear()
         .env("XRAY_LOCATION_ASSET", assets)
@@ -326,23 +340,18 @@ impl Tunnel {
             })
             .transpose()
             .map_err(|_| "Не удалось открыть обновлённые геофайлы")?;
-        let asset_path = assets
-            .as_ref()
-            .map_or(Path::new(geo::PACKAGED), geo::Assets::path);
-        if !check_geo_rules(options, asset_path) {
+        let core = client_core();
+        let packaged = core.parent().unwrap_or(Path::new(geo::PACKAGED));
+        let asset_path = assets.as_ref().map_or(packaged, geo::Assets::path);
+        if !check_with_core(options, asset_path, &core) {
             return Err(
                 "В выбранных геофайлах нет одной из групп маршрутизации. Проверь правила geosite: и geoip:.",
             );
         }
-        let mut command = Command::new(CORE);
+        let mut command = Command::new(&core);
         command
             .args(["run", "-c", "stdin:", "-format", "json"])
-            .env(
-                "XRAY_LOCATION_ASSET",
-                assets
-                    .as_ref()
-                    .map_or(Path::new(geo::PACKAGED), geo::Assets::path),
-            )
+            .env("XRAY_LOCATION_ASSET", asset_path)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());

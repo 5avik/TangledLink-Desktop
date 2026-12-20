@@ -13,7 +13,7 @@ use tangledlink_desktop::linux::geo;
 
 fn core_path() -> Result<PathBuf, String> {
     #[cfg(target_os = "linux")]
-    return Ok(tangledlink_desktop::linux::CORE.into());
+    return Ok(tangledlink_desktop::linux::client_core());
     #[cfg(windows)]
     return super::windows_core_path().map_err(str::to_owned);
 }

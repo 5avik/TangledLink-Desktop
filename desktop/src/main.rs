@@ -269,7 +269,7 @@ async fn measure_latency(
         #[cfg(any(windows, target_os = "linux"))]
         if through_proxy == Some(true) {
             #[cfg(target_os = "linux")]
-            let core = std::path::PathBuf::from(tangledlink_desktop::linux::CORE);
+            let core = tangledlink_desktop::linux::client_core();
             #[cfg(windows)]
             let core = windows_core_path()?;
             let result = latency::measure_through_profiles(&core, &profiles)?;
@@ -1266,7 +1266,7 @@ fn xray_version() -> Option<String> {
         #[cfg(windows)]
         let path = windows_core_path().ok()?;
         #[cfg(target_os = "linux")]
-        let path = tangledlink_desktop::linux::CORE;
+        let path = tangledlink_desktop::linux::client_core();
         let mut command = Command::new(path);
         #[cfg(windows)]
         {

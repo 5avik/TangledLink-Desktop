@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [features]
+appimage = ["tangledlink-desktop/appimage"]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 
