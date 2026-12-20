@@ -1,3 +1,4 @@
+import "./globe";
 import { setBillingAccount } from "./billing";
 import "./updater";
 import { setNotificationAccount } from "./notifications";
