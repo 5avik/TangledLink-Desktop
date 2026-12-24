@@ -136,15 +136,11 @@ pub fn reality_outbound(profile: &str) -> Result<Value, &'static str> {
         "protocol": "vless",
         "tag": "proxy",
         "settings": {
-            "vnext": [{
-                "address": address,
-                "port": port,
-                "users": [{
-                    "id": id,
-                    "encryption": field("encryption").unwrap_or("none"),
-                    "flow": field("flow").unwrap_or_default()
-                }]
-            }]
+            "address": address,
+            "port": port,
+            "id": id,
+            "encryption": field("encryption").unwrap_or("none"),
+            "flow": field("flow").unwrap_or_default()
         },
         "streamSettings": stream
     }))

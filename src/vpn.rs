@@ -70,7 +70,7 @@ impl Options {
 
 pub(crate) fn tune_outbound(outbound: &mut Value, mux: bool, options: &Options) {
     let network = outbound["streamSettings"]["network"].as_str();
-    let vision = outbound["settings"]["vnext"][0]["users"][0]["flow"]
+    let vision = outbound["settings"]["flow"]
         .as_str()
         .is_some_and(|flow| flow.starts_with("xtls-rprx-vision"));
     if mux && network == Some("raw") && !vision {

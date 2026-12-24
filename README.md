@@ -7,9 +7,9 @@
 Сборка использует GTK 3 и WebKitGTK 4.1. Интерфейс запускается от обычного пользователя. Системный пакет устанавливает Xray и отдельный TUN-помощник. Polkit запрашивает подтверждение администратора при создании туннеля. Для системного DNS нужен работающий systemd-resolved. Для сохранения сессии и подписки нужен доступный Secret Service, например GNOME Keyring.
 
 ```sh
-sudo apt install ./tangledlink-desktop_2.0.0-1_amd64.deb
-sudo dnf install ./tangledlink-desktop-2.0.0-1.x86_64.rpm
-sudo pacman -U ./tangledlink-desktop-2.0.0-1-x86_64.pkg.tar.zst
+sudo apt install ./tangledlink-desktop_2.0.1-1_amd64.deb
+sudo dnf install ./tangledlink-desktop-2.0.1-1.x86_64.rpm
+sudo pacman -U ./tangledlink-desktop-2.0.1-1-x86_64.pkg.tar.zst
 ```
 
 Выполни одну команду для своей системы. После установки открой TangledLink Desktop из меню приложений или запусти `tangledlink-desktop`. Отдельный ELF подходит для запуска интерфейса с системными библиотеками. Для подключения он использует помощник из установленного пакета.
@@ -24,7 +24,7 @@ bash packaging/linux/stage.sh STAGE desktop/target/release/tangledlink-app \
   target/release/tangledlink-tun-helper PATH_TO_XRAY PATH_TO_XRAY_LICENSE
 ```
 
-В `packaging/linux` находятся шаблоны DEB, RPM и Arch. Распакованный Linux x64 Xray-core версии 26.11.9 используется без изменений. Для DEB положи `deb-control` в `STAGE/DEBIAN/control` и собери через `dpkg-deb --root-owner-group --build STAGE`. Для RPM и Arch создай `payload.tar` с каталогом `usr` из `STAGE` и используй соответствующий рецепт.
+В `packaging/linux` находятся шаблоны DEB, RPM и Arch. Распакованный Linux x64 Xray-core версии 26.12.22 используется без изменений. Для DEB положи `deb-control` в `STAGE/DEBIAN/control` и собери через `dpkg-deb --root-owner-group --build STAGE`. Для RPM и Arch создай `payload.tar` с каталогом `usr` из `STAGE` и используй соответствующий рецепт.
 
 ### Обновления Linux
 
@@ -77,7 +77,7 @@ Pop-Location
 cargo build --manifest-path desktop/Cargo.toml --release --locked
 ```
 
-Исполняемый файл находится в `desktop/target/release/tangledlink-app.exe`. Рядом создай папку `xray` и положи `xray.exe`, `wintun.dll`, `geoip.dat` и `geosite.dat` из официального [архива Xray-core v26.11.9 для Windows x64](https://github.com/XTLS/Xray-core/releases/tag/v26.11.9). При распространении сохрани соответствующие файлы лицензий.
+Исполняемый файл находится в `desktop/target/release/tangledlink-app.exe`. Рядом создай папку `xray` и положи `xray.exe`, `wintun.dll`, `geoip.dat` и `geosite.dat` из официального [архива Xray-core v26.12.22 для Windows x64](https://github.com/XTLS/Xray-core/releases/tag/v26.12.22). При распространении сохрани соответствующие файлы лицензий.
 
 Обработчик подписок и профилей находится в основном Rust-крейте. Управление процессом Xray и Win32-консолью выделено в `src/engine.rs`. Интерфейс и команды Tauri находятся в `desktop`.
 
@@ -123,8 +123,8 @@ cargo build --release --locked
 Скачай AppImage из релиза, сделай файл исполняемым и открой его.
 
 ```sh
-chmod +x TangledLink-Desktop-2.0.0-x86_64.AppImage
-./TangledLink-Desktop-2.0.0-x86_64.AppImage
+chmod +x TangledLink-Desktop-2.0.1-x86_64.AppImage
+./TangledLink-Desktop-2.0.1-x86_64.AppImage
 ```
 
 Внутри есть Xray и геофайлы. Для работы без установки пакета TangledLink выбери в настройках режим SOCKS5 и укажи в приложении прокси 127.0.0.1:10808. Для системного VPN и раздельного туннелирования нужен помощник из системного пакета TangledLink. Используются системные GTK 3 и WebKitGTK 4.1. При отсутствии FUSE можно добавить параметр `--appimage-extract-and-run`. Для обновления замени AppImage вручную.
@@ -133,5 +133,5 @@ chmod +x TangledLink-Desktop-2.0.0-x86_64.AppImage
 
 ```sh
 cargo build --release --locked --manifest-path desktop/Cargo.toml --features appimage
-packaging/linux/appimage.sh desktop/target/release/tangledlink-app PATH_TO_XRAY_DIR PATH_TO_APPIMAGETOOL PATH_TO_RUNTIME TangledLink-Desktop-2.0.0-x86_64.AppImage
+packaging/linux/appimage.sh desktop/target/release/tangledlink-app PATH_TO_XRAY_DIR PATH_TO_APPIMAGETOOL PATH_TO_RUNTIME TangledLink-Desktop-2.0.1-x86_64.AppImage
 ```

@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
-$version = "v26.11.9"
-$digest = "1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d"
+$version = "v26.12.22"
+$digest = "911102b2e68f91e38c44a54081657c25c586a1f4119a809b68e24c2e382a369d"
 $temp = Join-Path ([System.IO.Path]::GetTempPath()) ("tangledlink-xray-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $temp | Out-Null
 try {

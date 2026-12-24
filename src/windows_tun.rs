@@ -185,7 +185,7 @@ mod tests {
         let profile = "vless://12345678-1234-4123-8123-123456789abc@[2001:db8::1]:443?type=tcp&security=reality&sni=example.com&pbk=test&sid=12&flow=xtls-rprx-vision&spx=%2Fa";
         let result = config(reality_outbound(profile).unwrap());
         let outbound = &result["outbounds"][0];
-        assert_eq!(outbound["settings"]["vnext"][0]["address"], "2001:db8::1");
+        assert_eq!(outbound["settings"]["address"], "2001:db8::1");
         assert_eq!(
             outbound["streamSettings"]["realitySettings"]["spiderX"],
             "/a"

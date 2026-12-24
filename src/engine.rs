@@ -157,7 +157,7 @@ fn tunnel_adapter_ready() -> bool {
 }
 
 fn resolve_endpoint(outbound: &mut Value) -> Result<(), &'static str> {
-    let server = &mut outbound["settings"]["vnext"][0];
+    let server = &mut outbound["settings"];
     let host = server["address"]
         .as_str()
         .ok_or("Missing VPN server address")?;

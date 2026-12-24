@@ -286,7 +286,7 @@ async fn measure_latency(
         let endpoints = profiles
             .iter()
             .map(|outbound| {
-                let node = &outbound["settings"]["vnext"][0];
+                let node = &outbound["settings"];
                 let host = node["address"].as_str()?;
                 let port = u16::try_from(node["port"].as_u64()?).ok()?;
                 Some((host, port))

@@ -124,7 +124,7 @@ mod helper {
             return Err("geo-rules");
         }
         let mut outbound = reality_outbound(&line).map_err(|_| "profile")?;
-        let node = &mut outbound["settings"]["vnext"][0];
+        let node = &mut outbound["settings"];
         let address = node["address"].as_str().ok_or("profile")?;
         if address.parse::<IpAddr>().is_err() {
             let port = node["port"]
