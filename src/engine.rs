@@ -1,7 +1,7 @@
 use crate::{vpn::Options, windows_config};
 use serde_json::Value;
 use std::{
-    io::Write,
+    io::{self, Read, Write},
     net::{IpAddr, ToSocketAddrs},
     os::windows::process::CommandExt,
     path::Path,
@@ -68,6 +68,11 @@ impl Tunnel {
         let executable = executable
             .canonicalize()
             .map_err(|_| "Xray executable is missing")?;
+        if !options.proxy_only && !executable.with_file_name("wintun.dll").is_file() {
+            return Err(
+                "Не найден wintun.dll рядом с xray.exe. Переустанови TangledLink или распакуй ZIP целиком.",
+            );
+        }
         let mut command = Command::new(&executable);
         if let Some(assets) = assets {
             command.env("XRAY_LOCATION_ASSET", assets);
@@ -77,10 +82,20 @@ impl Tunnel {
             .args(["run", "-c", "stdin:", "-format", "json"])
             .creation_flags(CREATE_NEW_PROCESS_GROUP)
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .spawn()
-            .map_err(|_| "Cannot launch Xray")?;
+            .map_err(|error| match error.kind() {
+                io::ErrorKind::PermissionDenied => "Windows отказала Xray в доступе. Проверь права администратора и журнал защиты Windows.",
+                _ => "Не удалось запустить xray.exe. Проверь установку TangledLink и журнал защиты Windows.",
+            })?;
+        let stdout = startup_output(child.stdout.take().unwrap());
+        let stderr = startup_output(child.stderr.take().unwrap());
+        let diagnostic = |fallback: &'static str| {
+            let out = stdout.join().ok().flatten();
+            let err = stderr.join().ok().flatten();
+            err.or(out).unwrap_or(fallback)
+        };
         let payload = windows_config(outbound, mtu, local, mux, options, programs).to_string();
         let written = child
             .stdin
@@ -89,12 +104,17 @@ impl Tunnel {
         let mut tunnel = Self { child };
         if !written {
             let _ = tunnel.stop();
-            return Err("Cannot send config to Xray");
+            return Err(diagnostic("Cannot send config to Xray"));
         }
-        let mut adapter_ready = false;
-        for _ in 0..20 {
+        let timeout = Duration::from_secs(if options.proxy_only { 4 } else { 15 });
+        let deadline = Instant::now() + timeout;
+        loop {
             if !tunnel.running()? {
-                return Err("Xray exited during startup. Check administrator rights and Wintun.");
+                return Err(diagnostic(if options.proxy_only {
+                    "Xray не запустил SOCKS5"
+                } else {
+                    "Xray завершился до готовности адаптера Windows. Проверь права администратора и Wintun."
+                }));
             }
             let ready = if options.proxy_only {
                 std::net::TcpStream::connect_timeout(
@@ -106,16 +126,19 @@ impl Tunnel {
                 tunnel_adapter_ready()
             };
             if ready {
-                adapter_ready = true;
-                break;
+                return Ok(tunnel);
             }
-            thread::sleep(Duration::from_millis(200));
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                let _ = tunnel.stop();
+                return Err(diagnostic(if options.proxy_only {
+                    "SOCKS5 не ответил"
+                } else {
+                    "За 15 секунд не удалось открыть UDP-сокет на адресе адаптера 172.30.254.1. Проверь Wintun и другие VPN."
+                }));
+            }
+            thread::sleep(remaining.min(Duration::from_millis(200)));
         }
-        if !adapter_ready {
-            let _ = tunnel.stop();
-            return Err("The TangledLink network adapter did not start");
-        }
-        Ok(tunnel)
     }
 
     pub fn running(&mut self) -> Result<bool, &'static str> {
@@ -149,6 +172,19 @@ impl Drop for Tunnel {
     fn drop(&mut self) {
         let _ = self.stop();
     }
+}
+
+fn startup_output(
+    mut stream: impl Read + Send + 'static,
+) -> thread::JoinHandle<Option<&'static str>> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stream.by_ref().take(32768).read_to_end(&mut bytes);
+        let reason = crate::startup_diagnostics::classify(&bytes);
+        drop(bytes);
+        let _ = io::copy(&mut stream, &mut io::sink());
+        reason
+    })
 }
 
 fn tunnel_adapter_ready() -> bool {

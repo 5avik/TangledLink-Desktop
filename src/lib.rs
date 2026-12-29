@@ -276,6 +276,8 @@ pub fn subscription_profiles(body: &str) -> Result<Vec<Profile>, &'static str> {
     Ok(profiles)
 }
 
+#[cfg(any(windows, test))]
+mod startup_diagnostics;
 #[cfg(windows)]
 pub mod engine;
 

@@ -7,9 +7,9 @@
 Сборка использует GTK 3 и WebKitGTK 4.1. Интерфейс запускается от обычного пользователя. Системный пакет устанавливает Xray и отдельный TUN-помощник. Polkit запрашивает подтверждение администратора при создании туннеля. Для системного DNS нужен работающий systemd-resolved. Для сохранения сессии и подписки нужен доступный Secret Service, например GNOME Keyring.
 
 ```sh
-sudo apt install ./tangledlink-desktop_2.0.1-1_amd64.deb
-sudo dnf install ./tangledlink-desktop-2.0.1-1.x86_64.rpm
-sudo pacman -U ./tangledlink-desktop-2.0.1-1-x86_64.pkg.tar.zst
+sudo apt install ./tangledlink-desktop_2.0.2-1_amd64.deb
+sudo dnf install ./tangledlink-desktop-2.0.2-1.x86_64.rpm
+sudo pacman -U ./tangledlink-desktop-2.0.2-1-x86_64.pkg.tar.zst
 ```
 
 Выполни одну команду для своей системы. После установки открой TangledLink Desktop из меню приложений или запусти `tangledlink-desktop`. Отдельный ELF подходит для запуска интерфейса с системными библиотеками. Для подключения он использует помощник из установленного пакета.
@@ -123,8 +123,8 @@ cargo build --release --locked
 Скачай AppImage из релиза, сделай файл исполняемым и открой его.
 
 ```sh
-chmod +x TangledLink-Desktop-2.0.1-x86_64.AppImage
-./TangledLink-Desktop-2.0.1-x86_64.AppImage
+chmod +x TangledLink-Desktop-2.0.2-x86_64.AppImage
+./TangledLink-Desktop-2.0.2-x86_64.AppImage
 ```
 
 Внутри есть Xray и геофайлы. Для работы без установки пакета TangledLink выбери в настройках режим SOCKS5 и укажи в приложении прокси 127.0.0.1:10808. Для системного VPN и раздельного туннелирования нужен помощник из системного пакета TangledLink. Используются системные GTK 3 и WebKitGTK 4.1. При отсутствии FUSE можно добавить параметр `--appimage-extract-and-run`. Для обновления замени AppImage вручную.
@@ -133,5 +133,5 @@ chmod +x TangledLink-Desktop-2.0.1-x86_64.AppImage
 
 ```sh
 cargo build --release --locked --manifest-path desktop/Cargo.toml --features appimage
-packaging/linux/appimage.sh desktop/target/release/tangledlink-app PATH_TO_XRAY_DIR PATH_TO_APPIMAGETOOL PATH_TO_RUNTIME TangledLink-Desktop-2.0.1-x86_64.AppImage
+packaging/linux/appimage.sh desktop/target/release/tangledlink-app PATH_TO_XRAY_DIR PATH_TO_APPIMAGETOOL PATH_TO_RUNTIME TangledLink-Desktop-2.0.2-x86_64.AppImage
 ```
